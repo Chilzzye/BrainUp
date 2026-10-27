@@ -51,18 +51,14 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
 
 ## Pendente (importante)
 
-- **Sem commit**: o workspace não tem `.git` ("not a git repository" — nada
-  de .git nos diretórios acima). Tudo está só no working tree. Decidir se
-  inicializa o repo aqui ou se conecta ao repo real.
-- **Sem deploy**: nada disto foi publicado. O preview de
-  https://site-7451e83658a141fcb1e04c982dae280d.freebuff.page vem de deploys
-  de outra sessão (idempotency keys `study-novas-features-20261026-01` às
-  00:16 UTC e `study-fusao-abas-20261026-02` às 00:24 UTC de 27/10), anteriores
-  a estas mudanças — ou seja, o site **não** tem nada desta sessão. Site:
-  `484019bc-34b4-4cb7-a33d-2e6394062498` (preview publicado, production nunca
-  implantada). Deploy exige autorização do usuário.
+- **Production nunca implantada**: o site `484019bc-34b4-4cb7-a33d-2e6394062498`
+  tem só o preview publicado; o ambiente `production` nunca teve deploy e
+  também está sem auth/D1/R2 provisionados (precisa `sites_enable_auth` +
+  `sites_add_storage` antes de qualquer publicação lá).
 - Ideias em aberto (não implementadas): sugestões de conteúdo por matéria no
-  lugar do texto livre; tópicos do "caderno de erros" discutidos antes.
+  lugar do texto livre; tópicos do "caderno de erros" discutidos antes;
+  filtrar/rotular o "melhor simulado" do professor por foco (agora há dado
+  para isso).
 
 ## Verificação já feita
 
@@ -81,9 +77,27 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
   lista e conteúdo de 1 letra caindo em NULL, e `GET /study/mock` devolvendo
   o foco de cada tentativa. Dados de teste apagados (`mock_scores` zerada e
   cache do dia removido).
+- **Versionado**: `git init -b main` + commit inicial `e1f70b6` com os 73
+  arquivos (`.dev.vars`, `dist`, `.wrangler`, `.freebuff` e `node_modules`
+  ficaram de fora pelo `.gitignore`). Identidade local `Codebuff
+  <noreply@codebuff.com>` — trocar com `git config user.name/user.email` se
+  quiser outra. Sem remote (repo só local).
+- **Publicado no preview**: `bun run build` + `sites_deploy` com
+  `deploy.json`, idempotency key `study-foco-simulado-20261026-01`, receipt
+  `succeeded` em 27/10 02:06 UTC; `sites_inspect` confirma `published: true`.
+  Checagens na origem: `/` 200 `text/html` referenciando
+  `assets/index-DXR-NMY_.js` (o mesmo do build local), JS/CSS 200 com tipo
+  correto, `/api/auth/status` 200 (roda o `ensureSchema` → migração nova
+  aplicada no D1 publicado), `/api/study/mock` sem sessão → 401, POST com
+  `Origin` estranho → 403. No navegador: home e `/pratica` renderizando sem
+  nenhum erro de console, `/api/study/weekly` 200, card "Montar um simulado"
+  e "Tentativas anteriores" no lugar (tentativa antiga aparece sem rótulo,
+  como previsto para linha legada).
 - **Limitação**: o provedor de IA está inalcançável desta máquina (502
   "não consegui alcançar o provedor"), então a geração real de questões com
-  foco nunca rodou de ponta a ponta daqui.
+  foco nunca rodou de ponta a ponta **daqui**; no preview publicado o provedor
+  responde (o simulado do dia existe lá), só não se testou montar foco do
+  zero por falta de sessão de teste.
 
 ## Dicas do ambiente
 
@@ -91,7 +105,11 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
   `export PATH="$HOME/.bun/bin:$PATH"` antes de rodar `./node_modules/.bin/wrangler.exe`.
 - D1 local: `./node_modules/.bin/wrangler.exe d1 execute study --local
   --config wrangler.jsonc --command "..."` (estado em `.wrangler/state`).
-- Dev server em 5173 pode já estar no ar (PID anterior, IPv6) — reaproveitar.
+- Dev server em 5173 pode já estar no ar (PID anterior, IPv6) — reaproveitar,
+  mas ele pertence a **outra thread**: `register_preview` recusa a porta 5173
+  ("already belongs to another thread's preview") e manda subir outro server.
 - `bun run dev` quebra neste ambiente com ECONNREFUSED em
   `http://localhost/__vite_plugin_cloudflare_get_export_types__` (porta 80),
-  problema pré-existente, não das mudanças.
+  problema pré-existente, não das mudanças — ou seja, hoje não dá para subir
+  um segundo dev server próprio; testes locais foram feitos contra o 5173 já
+  no ar (API) e a conferência visual contra o preview publicado.
