@@ -1,0 +1,136 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/plus-jakarta-sans';
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --color-bg: #f6f6fa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0f0f6;
+  --color-raised: #e6e6ef;
+  --color-line: #e6e6ee;
+  --color-line-strong: #d4d4e0;
+  --color-fg: #15141f;
+  --color-ink: #15141f;
+  --color-muted: #5f5d70;
+  --color-faint: #867fa0;
+  --color-accent: #0b76c4;
+  --color-accent-soft: #e4f2fd;
+  --color-accent-deep: #095e9f;
+  --color-success: #1f9d6b;
+  --color-success-soft: #e4f6ed;
+  --color-warning: #c7811a;
+  --color-warning-soft: #fdf2e0;
+  --color-danger: #d9483a;
+  --color-danger-soft: #fdebe9;
+  --color-info: #2f77d1;
+  --color-info-soft: #e8f1fd;
+
+  --radius-control: 14px;
+  --radius-card: 22px;
+  --radius-dialog: 24px;
+  --radius-tile: 12px;
+
+  --shadow-card: 0 1px 2px rgb(21 20 31 / 0.04), 0 0 0 1px rgb(21 20 31 / 0.04);
+  --shadow-pop: 0 0 0 1px rgb(21 20 31 / 0.06), 0 12px 40px -12px rgb(21 20 31 / 0.25);
+  --shadow-dialog: 0 0 0 1px rgb(21 20 31 / 0.06), 0 30px 80px -20px rgb(21 20 31 / 0.35);
+  --shadow-float: 0 20px 60px -24px rgb(11 118 196 / 0.35), 0 0 0 1px rgb(21 20 31 / 0.04);
+}
+
+/* Dark mode: overrides the tokens above; the accent stays the student's theme
+   (set inline on <html>), so soft/tinted colours are mixed from it. */
+html[data-appearance='dark'] {
+  color-scheme: dark;
+  --color-bg: color-mix(in srgb, var(--color-accent) 5%, #0f1117);
+  --color-surface: #171a22;
+  --color-surface-2: #1e222d;
+  --color-raised: #262b38;
+  --color-line: #272c39;
+  --color-line-strong: #383e4d;
+  --color-fg: #eceff6;
+  --color-ink: #232836;
+  --color-muted: #a4aabd;
+  --color-faint: #7b8298;
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 30%, #171a22);
+  --color-success: #3fcf95;
+  --color-success-soft: #113025;
+  --color-warning: #e6a23c;
+  --color-warning-soft: #2f2411;
+  --color-danger: #ef6a5b;
+  --color-danger-soft: #321714;
+  --color-info: #6aa6f2;
+  --color-info-soft: #13243c;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.09), 0 12px 40px -12px rgb(0 0 0 / 0.6);
+  --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.09), 0 30px 80px -20px rgb(0 0 0 / 0.75);
+}
+
+/* Links and accent text need a lighter accent to stay legible on dark. */
+html[data-appearance='dark'] .text-accent {
+  color: color-mix(in srgb, var(--color-accent) 72%, white);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+    border-color: var(--color-line);
+  }
+  .round,
+  .round::before,
+  .round::after {
+    corner-shape: round;
+  }
+  html {
+    background: var(--color-bg);
+    color-scheme: light;
+    overscroll-behavior-y: none;
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    letter-spacing: -0.008em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+@utility text-balance {
+  text-wrap: balance;
+}
+@utility preserve-3d {
+  transform-style: preserve-3d;
+}
+@utility backface-hidden {
+  backface-visibility: hidden;
+}

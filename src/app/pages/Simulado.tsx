@@ -1,0 +1,275 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, XCircle } from 'lucide-react'
+import { useState } from 'react'
+
+import { subjectsForYear, type MockAttempt } from '../../shared/types'
+import { Button, Card, Field, Select, Skeleton, Spinner, useToast } from '../components/ui'
+import { api, useApiMutation, useMe } from '../lib/api'
+import { cx } from '../lib/cx'
+
+type Question = { kind: string; subject: string; prompt: string; options: string[]; answer: number; explanation: string }
+type MockPayload = { day: string; questions: Question[]; attempts: MockAttempt[]; focus: { subject: string | null; topic: string | null } }
+/** Matéria + conteúdo escolhidos pelo aluno para montar o simulado. */
+type Focus = { subject: string; topic: string }
+
+/** Simulado do dia: 10 questões estilo Enem, correção no final com explicação.
+ *  O aluno pode focar em uma matéria e num conteúdo antes de montar. */
+export function Simulado() {
+  const toast = useToast()
+  const client = useQueryClient()
+  const { data: me } = useMe()
+
+  const [focus, setFocus] = useState<Focus>({ subject: '', topic: '' })
+  const [draftSubject, setDraftSubject] = useState('')
+  const [draftTopic, setDraftTopic] = useState('')
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['mock', focus.subject, focus.topic],
+    queryFn: () => {
+      const params = new URLSearchParams()
+      if (focus.subject) params.set('subject', focus.subject)
+      if (focus.topic) params.set('topic', focus.topic)
+      const query = params.toString()
+      return api<MockPayload>(`/study/mock${query ? `?${query}` : ''}`)
+    },
+    staleTime: 60_000,
+    retry: false,
+  })
+
+  const [answers, setAnswers] = useState<Record<number, number>>({})
+  const [index, setIndex] = useState(0)
+  const [finished, setFinished] = useState(false)
+
+  const score = useApiMutation(
+    (input: { correct: number; total: number; subject: string | null; topic: string | null }) =>
+      api<{ ok: boolean }>('/study/mock/score', { method: 'POST', json: input }),
+    ['missions', 'rewards'],
+    { onSuccess: () => client.invalidateQueries({ queryKey: ['mock'] }) },
+  )
+
+  const questions = data?.questions ?? []
+  const current = questions[index]
+  const correctCount = questions.filter((q, i) => answers[i] === q.answer).length
+
+  function resetExam() {
+    setAnswers({})
+    setIndex(0)
+    setFinished(false)
+  }
+
+  /** Troca o foco (matéria/conteúdo) e recomeça o simulado do zero. */
+  function applyFocus() {
+    const next = { subject: draftSubject.trim(), topic: draftTopic.trim() }
+    if (next.subject === focus.subject && next.topic === focus.topic) return
+    setFocus(next)
+    resetExam()
+  }
+
+  function clearFocus() {
+    setDraftSubject('')
+    setDraftTopic('')
+    if (!focus.subject && !focus.topic) return
+    setFocus({ subject: '', topic: '' })
+    resetExam()
+  }
+
+  // O servidor decide o foco de verdade (ignora matéria fora da lista):
+  // mostramos o que ele confirmou, caindo no pedido local enquanto carrega.
+  const shownFocus = data?.focus ?? focus
+  const hasFocus = Boolean(shownFocus.subject || shownFocus.topic)
+  const subjects = subjectsForYear(me?.schoolYear ?? null)
+  const picker = (
+    <Card className="mt-5 p-4">
+      <p className="text-[13.5px] font-semibold">Montar um simulado</p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <Field label="Matéria" className="min-w-[190px] flex-1">
+          <Select value={draftSubject} onChange={(e) => setDraftSubject(e.target.value)}>
+            <option value="">Todas as matérias</option>
+            {subjects.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Conteúdo (opcional)" className="min-w-[210px] flex-1">
+          <input
+            value={draftTopic}
+            onChange={(e) => setDraftTopic(e.target.value)}
+            maxLength={60}
+            placeholder="Ex.: frações, Revolução Industrial"
+            className="h-11 w-full rounded-tile border border-line-strong bg-surface px-3 text-[14px] outline-none focus:border-accent"
+          />
+        </Field>
+        <Button variant="primary" onClick={applyFocus}>
+          Montar simulado
+        </Button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2.5">
+        {hasFocus ? (
+          <>
+            <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[11.5px] font-semibold text-accent">
+              Foco: {[shownFocus.subject, shownFocus.topic].filter(Boolean).join(' · ')}
+            </span>
+            <button type="button" onClick={clearFocus} className="text-[12.5px] font-medium text-muted transition-colors hover:text-accent">
+              Voltar ao simulado do dia
+            </button>
+          </>
+        ) : (
+          <p className="text-[12.5px] text-faint">Sem foco, o simulado do dia mistura as matérias do seu ano.</p>
+        )}
+      </div>
+    </Card>
+  )
+
+  function finish() {
+    setFinished(true)
+    // O foco que o servidor confirmou (matéria fora da lista é ignorada lá).
+    score.mutate(
+      {
+        correct: correctCount,
+        total: questions.length,
+        subject: data?.focus.subject ?? null,
+        topic: data?.focus.topic ?? null,
+      },
+      { onSuccess: () => toast('Simulado registrado!') },
+    )
+  }
+
+  if (isLoading) {
+    return (
+      <div className="grid gap-3">
+        <Skeleton className="h-9 w-64" />
+        <Skeleton className="h-[280px] rounded-card" />
+      </div>
+    )
+  }
+  if (error) {
+    return (
+      <div>
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">Simulado</h1>
+        <p className="mt-3 rounded-card bg-surface p-5 text-[13.5px] text-muted shadow-card">{error.message}</p>
+        {picker}
+      </div>
+    )
+  }
+
+  const attempts = data?.attempts ?? []
+
+  if (finished) {
+    const pct = questions.length ? Math.round((correctCount / questions.length) * 100) : 0
+    return (
+      <div>
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">Resultado do simulado</h1>
+        <Card className="mt-5 p-5 text-center">
+          <p className="text-[38px] font-bold tabular-nums">
+            {correctCount}
+            <span className="text-[18px] text-muted">/{questions.length}</span>
+          </p>
+          <p className="mt-1 text-[14px] text-muted">{pct}% de acertos · {score.isPending ? 'Registrando…' : 'Placar salvo no seu histórico.'}</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <Button variant="secondary" onClick={resetExam}>
+              Rever questões
+            </Button>
+          </div>
+        </Card>
+        {picker}
+        <ul className="mt-4 flex flex-col gap-2.5">
+          {questions.map((q, i) => {
+            const ok = answers[i] === q.answer
+            return (
+              <li key={i} className="rounded-card bg-surface p-4 shadow-card">
+                <div className="flex items-start gap-2.5">
+                  {ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-danger" />}
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-medium">{q.prompt}</p>
+                    <p className="mt-1 text-[13px] text-muted">
+                      Correta: <strong>{q.options[q.answer]}</strong>
+                      {!ok && answers[i] !== undefined && <span className="text-danger"> · sua: {q.options[answers[i]]}</span>}
+                    </p>
+                    {q.explanation && <p className="mt-1 text-[12.5px] text-faint">{q.explanation}</p>}
+                  </div>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">Simulado {hasFocus ? 'focado' : 'do dia'} 📝</h1>
+        <span className="text-[13px] text-muted tabular-nums">
+          {index + 1} de {questions.length}
+        </span>
+      </div>
+
+      {index === 0 && picker}
+
+      {current ? (
+        <Card className="mt-5 p-5">
+          <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[11.5px] font-semibold text-accent">{current.subject}</span>
+          <p className="mt-3 text-[15.5px] font-medium leading-relaxed">{current.prompt}</p>
+          <ul className="mt-4 flex flex-col gap-2">
+            {current.options.map((option, i) => {
+              const selected = answers[index] === i
+              return (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => setAnswers({ ...answers, [index]: i })}
+                    className={cx(
+                      'flex w-full items-center gap-3 rounded-tile border px-4 py-3 text-left text-[13.5px] transition-colors',
+                      selected ? 'border-accent bg-accent-soft font-medium text-accent' : 'border-line-strong bg-surface hover:border-accent/50',
+                    )}
+                  >
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[12px] font-bold">{String.fromCharCode(65 + i)}</span>
+                    {option}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <Button variant="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+              Anterior
+            </Button>
+            {index < questions.length - 1 ? (
+              <Button variant="primary" disabled={answers[index] === undefined} onClick={() => setIndex(index + 1)}>
+                Próxima
+              </Button>
+            ) : (
+              <Button variant="primary" disabled={Object.keys(answers).length < questions.length} onClick={finish}>
+                {score.isPending ? <Spinner className="size-4" /> : null}
+                Corrigir
+              </Button>
+            )}
+          </div>
+        </Card>
+      ) : (
+        <p className="mt-5 rounded-card bg-surface p-5 text-[13.5px] text-muted shadow-card">Nenhuma questão disponível agora.</p>
+      )}
+
+      {attempts.length > 0 && (
+        <div className="mt-6">
+          <h2 className="text-[14px] font-semibold">Tentativas anteriores</h2>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {attempts.map((a) => (
+              <li key={`${a.day}-${a.createdAt}`} className="rounded-tile bg-surface-2 px-3 py-2 text-[12.5px] tabular-nums">
+                {new Date(a.createdAt).toLocaleDateString('pt-BR')} · {a.correct}/{a.total}
+                {(a.subject || a.topic) && (
+                  <span className="ml-1.5 font-medium text-muted">
+                    · {[a.subject, a.topic].filter(Boolean).join(' — ')}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}

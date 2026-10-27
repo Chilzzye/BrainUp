@@ -1,0 +1,142 @@
+// One hardened call path for every AI feature (assistant chat, card generation
+// and the base decks created during onboarding).
+//
+// Two providers: the primary (Google Gemini through its OpenAI-compatible
+// endpoint) and a secondary Groq. The secondary is tried whenever the primary
+// fails, because one provider can be over quota or down while the other still
+// answers — the routes only care that SOME provider replied.
+
+export type ProviderResult =
+  | { ok: true; data: { choices?: { message?: { content?: string } }[] } | null }
+  | { ok: false; status: number; detail: string }
+
+export type ProviderName = 'primary' | 'groq'
+
+// 503 UNAVAILABLE ("The model is overloaded") is Gemini's documented transient
+// failure: the official guidance is retry-with-backoff, and — because the
+// overload can be model-specific — to try another model before giving up.
+export const RETRYABLE = new Set([429, 500, 502, 503, 504])
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export interface ProviderEnv {
+  AI_API_KEY?: string
+  BRAINUP?: string
+  AI_ENDPOINT?: string
+  AI_MODEL?: string
+  /** Secondary provider (Groq): key, with optional endpoint/model overrides. */
+  GROQ?: string
+  GROQ_ENDPOINT?: string
+  GROQ_MODEL?: string
+}
+
+export const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1'
+// Model ids as listed by the project's own key (GET /models): the Llama chat
+// models are not on every plan, while gpt-oss-120b and qwen3.8 are available.
+export const GROQ_MODEL = 'openai/gpt-oss-120b'
+export const GROQ_MODEL_ALT = 'qwen/qwen3.8-27b'
+
+/** True when at least one provider has a key: the AI features work either way. */
+export const hasAi = (env: ProviderEnv): boolean => Boolean(env.AI_API_KEY ?? env.BRAINUP ?? env.GROQ)
+
+/** Shared 503 body for routes when no provider key exists at all. */
+export const AI_NOT_CONFIGURED =
+  'A IA ainda não está configurada. Adicione a chave da Gemini (AI_API_KEY ou BRAINUP) ou da Groq (GROQ) em Sites → Segredos e faça o deploy novamente.'
+
+type Plan = { endpoint: string; key: string; models: [string, string] }
+
+/** Endpoint, key and model sequence for one provider (null = not configured). */
+function planFor(env: ProviderEnv, which: ProviderName): Plan | null {
+  if (which === 'primary') {
+    const key = env.AI_API_KEY ?? env.BRAINUP
+    if (!key) return null
+    const endpoint = (env.AI_ENDPOINT ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '')
+    const primary = env.AI_MODEL ?? 'gemini-3.8-flash'
+    const fallback = primary === 'gemini-3.6-flash' ? 'gemini-3.8-flash' : 'gemini-3.6-flash'
+    return { endpoint, key, models: [primary, fallback] }
+  }
+  if (!env.GROQ) return null
+  const endpoint = (env.GROQ_ENDPOINT ?? GROQ_ENDPOINT).replace(/\/+$/, '')
+  const model = env.GROQ_MODEL ?? GROQ_MODEL
+  // With no explicit choice, the second slot is a second chance: model access
+  // varies by key (404 above), and attempt() jumps slots on 404 without sleeping.
+  const alt = env.GROQ_MODEL ? env.GROQ_MODEL : model === GROQ_MODEL ? GROQ_MODEL_ALT : GROQ_MODEL
+  return { endpoint, key: env.GROQ, models: [model, alt] }
+}
+
+/** What one provider would use — for diagnostics; never includes the key. */
+export function providerInfo(env: ProviderEnv, which: ProviderName): { configured: boolean; endpoint: string; model: string } {
+  const plan = planFor(env, which)
+  if (plan) return { configured: true, endpoint: plan.endpoint, model: plan.models[0] }
+  return {
+    configured: false,
+    endpoint: which === 'primary' ? (env.AI_ENDPOINT ?? 'https://generativelanguage.googleapis.com/v1beta/openai') : GROQ_ENDPOINT,
+    model: which === 'primary' ? (env.AI_MODEL ?? 'gemini-3.8-flash') : (env.GROQ_MODEL ?? GROQ_MODEL),
+  }
+}
+
+/** The original retry ladder: model, model again, then the sibling model.
+ *  404 = model not offered here: jump straight to the fallback model.
+ *  400/401/403… are configuration problems; retrying cannot fix them. */
+async function attempt(plan: Plan, payload: Record<string, unknown>, timeoutMs: number): Promise<ProviderResult> {
+  const sequence = [plan.models[0], plan.models[0], plan.models[1]]
+  let last: { status: number; detail: string } = { status: 0, detail: '' }
+
+  for (let i = 0; i < sequence.length; i++) {
+    let response: Response | null = null
+    try {
+      response = await fetch(`${plan.endpoint}/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${plan.key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...payload, model: sequence[i] }),
+        signal: AbortSignal.timeout(timeoutMs),
+      })
+    } catch {
+      response = null
+    }
+    if (response?.ok) {
+      const data = (await response.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null
+      return { ok: true, data }
+    }
+    if (!response) {
+      // Timeout or network failure — worth another attempt.
+      last = { status: 0, detail: '' }
+    } else {
+      const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
+      last = { status: response.status, detail: body?.error?.message ?? '' }
+      if (response.status === 404) {
+        if (i < sequence.length - 1) continue
+        break
+      }
+      if (!RETRYABLE.has(response.status)) return { ok: false, ...last }
+    }
+    if (i < sequence.length - 1) await sleep(i === 0 ? 1000 : 2000)
+  }
+  return { ok: false, ...last }
+}
+
+/** Calls exactly ONE provider (no failover) — the diagnostics route uses it
+ *  to show which IA answers right now. */
+export async function callProvider(env: ProviderEnv, which: ProviderName, payload: Record<string, unknown>, timeoutMs = 20_000): Promise<ProviderResult> {
+  const plan = planFor(env, which)
+  if (!plan) return { ok: false, status: 401, detail: which === 'primary' ? 'chave primária não configurada' : 'Groq não configurada' }
+  return attempt(plan, payload, timeoutMs)
+}
+
+/** The app's single call path: primary first, secondary whenever the primary
+ *  fails (any status, timeout or missing key) — so the features stay up even
+ *  when one provider is over quota or down. */
+export async function callModel(
+  env: ProviderEnv,
+  key: string | null | undefined,
+  payload: Record<string, unknown>,
+  timeoutMs = 25_000,
+): Promise<ProviderResult> {
+  const plan = planFor(env, 'primary')
+  let primary: ProviderResult
+  if (plan) primary = await attempt({ ...plan, key: key ?? plan.key }, payload, timeoutMs)
+  else primary = { ok: false, status: 401, detail: 'chave primária não configurada' }
+  if (primary.ok) return primary
+  if (env.GROQ) return callProvider(env, 'groq', payload, timeoutMs)
+  return primary
+}

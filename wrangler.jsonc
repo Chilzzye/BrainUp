@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "study",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-09-29",
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  // Local development bindings. Freebuff Sites attaches the real DB and FILES
+  // bindings on deploy (sites_add_storage), and injects the FREEBUFF_* vars.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "study", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "study-files" }],
+  // Workers AI: binding pronta para uso (env.AI). O app ainda fala com o
+  // provedor externo de IA (AI_API_KEY/GROQ); quem quiser trocar já tem a
+  // binding declarada. Precisa de remoteBindings: false no vite.config.ts
+  // para o dev local rodar sob Bun (ver README).
+  "ai": { "binding": "AI" },
+  "observability": { "enabled": true }
+}

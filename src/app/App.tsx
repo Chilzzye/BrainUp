@@ -1,0 +1,153 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MotionConfig } from 'motion/react'
+import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+
+import { THEMES } from '../shared/types'
+
+import { Shell } from './components/Shell'
+import { Spinner, ToastProvider } from './components/ui'
+import { ApiError, useMe } from './lib/api'
+import { rememberAccount } from './lib/accounts'
+import { ActivitiesPage } from './pages/Activities'
+import { About } from './pages/About'
+import { Deck } from './pages/Deck'
+import { Flashcards } from './pages/Flashcards'
+import { GoalsPage } from './pages/Goals'
+import { Help } from './pages/Help'
+import { Home } from './pages/Home'
+import { Learn } from './pages/Learn'
+import { Library } from './pages/Library'
+import { Match } from './pages/Match'
+import { Onboarding } from './pages/Onboarding'
+import { PlayPage } from './pages/Play'
+import { Pratica } from './pages/Pratica'
+import { RewardsPage } from './pages/Rewards'
+import { Settings } from './pages/Settings'
+import { SetupNeeded, SignIn } from './pages/SignIn'
+import { StatsPage } from './pages/Stats'
+import { TeacherClasses, TeacherHome } from './pages/Teacher'
+
+const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
+
+/** Paints the whole app with the student's palette and light/dark mode. */
+function useTheme(themeId: string | undefined, appearance: string | undefined) {
+  useEffect(() => {
+    const theme = THEMES.find((t) => t.id === themeId) ?? THEMES[0]
+    const dark = appearance === 'dark'
+    const root = document.documentElement
+    root.dataset.appearance = dark ? 'dark' : 'light'
+    root.style.setProperty('--color-accent', theme.accent)
+    root.style.setProperty('--color-accent-deep', theme.accentDeep)
+    root.style.setProperty('--shadow-float', `0 20px 60px -24px ${theme.accent}59, 0 0 0 1px ${dark ? 'rgb(255 255 255 / 0.05)' : 'rgb(21 20 31 / 0.04)'}`)
+    // The page tint and soft accent follow the palette in light mode only;
+    // in dark mode the stylesheet computes them from the accent instead.
+    if (dark) {
+      root.style.removeProperty('--color-bg')
+      root.style.removeProperty('--color-accent-soft')
+    } else {
+      root.style.setProperty('--color-bg', theme.bg)
+      root.style.setProperty('--color-accent-soft', theme.accentSoft)
+    }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f1117' : theme.bg)
+  }, [themeId, appearance])
+}
+
+function Gate() {
+  const me = useMe()
+  useTheme(me.data?.themeId, me.data?.appearance)
+  // Remembers this device's accounts for the switcher panel (display only).
+  useEffect(() => {
+    const data = me.data
+    if (data?.capabilities.auth === 'freebuff' && data.user.sub) {
+      rememberAccount({ sub: data.user.sub, name: data.user.name, email: data.user.email, picture: data.user.picture })
+    }
+  }, [me.data])
+  if (me.isLoading) {
+    return (
+      <div className="grid min-h-screen place-items-center">
+        <Spinner />
+      </div>
+    )
+  }
+  if (me.error instanceof ApiError && me.error.status === 401) return <SignIn />
+  if (me.error) return <SetupNeeded message={me.error.message} />
+  // The welcome chat runs once, before the main interface.
+  if (!me.data?.onboarded) return <Onboarding />
+  // The monitor's calm mode turns off decorative movement app-wide.
+  const isTeacher = me.data.role === 'teacher'
+  return (
+    <MotionConfig reducedMotion={me.data?.calm ? 'always' : 'user'}>
+      <Routes>
+        <Route element={<Shell />}>
+          {isTeacher ? (
+            <>
+              {/* Área do professor: um site à parte — só painel e turmas. */}
+              <Route index element={<TeacherHome />} />
+              <Route path="professor" element={<TeacherHome />} />
+              <Route path="professor/turmas" element={<TeacherClasses />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="ajuda" element={<Help />} />
+              <Route path="sobre" element={<About />} />
+              <Route path="cartoes" element={<Navigate to="/" replace />} />
+              <Route path="atividades" element={<Navigate to="/" replace />} />
+              <Route path="livros" element={<Navigate to="/" replace />} />
+              <Route path="metas" element={<Navigate to="/" replace />} />
+              <Route path="conquistas" element={<Navigate to="/" replace />} />
+              <Route path="brincar" element={<Navigate to="/" replace />} />
+              <Route path="pratica" element={<Navigate to="/" replace />} />
+              <Route path="simulado" element={<Navigate to="/" replace />} />
+              <Route path="redacao" element={<Navigate to="/" replace />} />
+              <Route path="ranking" element={<Navigate to="/" replace />} />
+              <Route path="tarefas" element={<Navigate to="/" replace />} />
+              <Route path="decks/:id" element={<Navigate to="/" replace />} />
+            </>
+          ) : (
+            <>
+              <Route index element={<Home />} />
+              <Route path="cartoes" element={<Library />} />
+              <Route path="atividades" element={<ActivitiesPage />} />
+              <Route path="decks/:id" element={<Deck />} />
+              <Route path="metas" element={<GoalsPage />} />
+              <Route path="conquistas" element={<RewardsPage />} />
+              <Route path="stats" element={<StatsPage />} />
+              <Route path="brincar" element={<PlayPage />} />
+              <Route path="pratica" element={<Pratica />} />
+              {/* Abas antigas viram segmentos das páginas que as absorveram. */}
+              <Route path="simulado" element={<Navigate to="/pratica" replace />} />
+              <Route path="redacao" element={<Navigate to="/pratica?tab=redacao" replace />} />
+              <Route path="ranking" element={<Navigate to="/conquistas?tab=ranking" replace />} />
+              <Route path="tarefas" element={<Navigate to="/metas?tab=tarefas" replace />} />
+              <Route path="livros" element={<Navigate to="/cartoes?tab=livros" replace />} />
+              {/* O painel do professor é área separada: aluno não entra. */}
+              <Route path="professor/*" element={<Navigate to="/" replace />} />
+            </>
+          )}
+          <Route path="settings" element={<Settings />} />
+          <Route path="sobre" element={<About />} />
+          <Route path="ajuda" element={<Help />} />
+        </Route>
+        {!isTeacher && (
+          <>
+            <Route path="decks/:id/flashcards" element={<Flashcards />} />
+            <Route path="decks/:id/learn" element={<Learn />} />
+            <Route path="decks/:id/match" element={<Match />} />
+          </>
+        )}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </MotionConfig>
+  )
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <BrowserRouter>
+          <Gate />
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  )
+}
