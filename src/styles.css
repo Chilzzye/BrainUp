@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource/opendyslexic';
 
 @theme {
   --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -68,6 +69,63 @@ html[data-appearance='dark'] {
 /* Links and accent text need a lighter accent to stay legible on dark. */
 html[data-appearance='dark'] .text-accent {
   color: color-mix(in srgb, var(--color-accent) 72%, white);
+}
+
+/* ------------------------- Acessibilidade -------------------------
+   Tamanho do texto: o design é todo em px, então o zoom do documento é o
+   caminho que escala tudo sem quebrar os cartões. */
+html[data-text-size='large'] {
+  zoom: 1.1;
+}
+html[data-text-size='xlarge'] {
+  zoom: 1.2;
+}
+
+/* Leitura fácil (dislexia): fonte OpenDyslexic + espaçamento entre letras,
+   palavras e linhas. Herda do <html>, então vale para o app inteiro. */
+html[data-easy-read='1'] {
+  font-family: 'OpenDyslexic', 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.03em;
+  word-spacing: 0.1em;
+  line-height: 1.75;
+}
+
+/* Alto contraste: cores marcadas em claro… */
+html[data-contrast='high'] {
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-2: #f2f2f5;
+  --color-raised: #e8e8ee;
+  --color-line: #15141f;
+  --color-line-strong: #15141f;
+  --color-fg: #15141f;
+  --color-ink: #15141f;
+  --color-muted: #2b2937;
+  --color-faint: #45425a;
+  --color-accent-soft: #dbeafe;
+  --color-success-soft: #d8f3e5;
+  --color-warning-soft: #fdecc8;
+  --color-danger-soft: #fde2df;
+  --shadow-card: 0 0 0 1px rgb(21 20 31 / 0.35);
+}
+
+/* …e no escuro, com texto branco puro e painéis quase pretos. */
+html[data-appearance='dark'][data-contrast='high'] {
+  --color-bg: #000000;
+  --color-surface: #0a0a0d;
+  --color-surface-2: #141419;
+  --color-raised: #1e1e25;
+  --color-line: #ffffff;
+  --color-line-strong: #ffffff;
+  --color-fg: #ffffff;
+  --color-ink: #0a0a0d;
+  --color-muted: #e4e4ea;
+  --color-faint: #c3c3cd;
+  --color-accent-soft: #1e2f42;
+  --color-success-soft: #0d2a1f;
+  --color-warning-soft: #2f2411;
+  --color-danger-soft: #33130f;
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.5);
 }
 
 @layer base {

@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { useMe } from '../lib/api'
+
 /** The in-app tutorial: how the app works and what each option does. */
 const TOPICS = [
   { id: 'comecar', label: 'Começar' },
@@ -16,6 +18,18 @@ const TOPICS = [
   { id: 'config', label: 'Configurações' },
   { id: 'ia', label: 'Inteligência artificial' },
   { id: 'dicas', label: 'Privacidade e dicas' },
+] as const
+
+/** O professor não tem as abas de estudo — o guia dele é o painel, as turmas
+ *  e as tarefas, então os assuntos são outros. */
+const TEACHER_TOPICS = [
+  { id: 'comecar', label: 'Começar' },
+  { id: 'turmas', label: 'Turmas' },
+  { id: 'painel', label: 'Painel' },
+  { id: 'tarefas', label: 'Tarefas' },
+  { id: 'alertas', label: 'Alertas e CSV' },
+  { id: 'config', label: 'Configurações' },
+  { id: 'privacidade', label: 'Privacidade' },
 ] as const
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -40,7 +54,14 @@ function List({ items }: { items: ReactNode[] }) {
 /** Emphasised option name inside a bullet, matching the real screen labels. */
 const Opt = ({ children }: { children: ReactNode }) => <strong className="font-medium text-fg">{children}</strong>
 
+/** O Ajuda é da área: quem está no painel lê o guia do professor, quem está
+ *  nas abas de estudo lê o tutorial do aluno. */
 export function Help() {
+  const { data: me } = useMe()
+  return me?.role === 'teacher' ? <TeacherHelp /> : <StudentHelp />
+}
+
+function StudentHelp() {
   return (
     <div className="mx-auto max-w-[820px]">
       <h1 className="text-[26px] font-bold tracking-[-0.02em]">Ajuda</h1>
@@ -296,7 +317,177 @@ export function Help() {
       </Section>
 
       <p className="mt-6 text-[13px] text-faint">
-        Esta página também é o guia do monitor e do professor. Precisa de mais alguma explicada? É só pedir — a gente acrescenta aqui.
+        Esta página também é o guia do monitor. Precisa de mais alguma explicada? É só pedir — a gente acrescenta aqui.
+      </p>
+    </div>
+  )
+}
+
+/** Guia do professor: o que existe de verdade em /professor — turmas, código,
+ *  painel, tarefas, alertas e os limites de privacidade. */
+function TeacherHelp() {
+  return (
+    <div className="mx-auto max-w-[820px]">
+      <h1 className="text-[26px] font-bold tracking-[-0.02em]">Ajuda</h1>
+      <p className="mt-1 text-[14.5px] text-muted">
+        Tutorial do painel do professor: como as turmas, o acompanhamento e as tarefas funcionam na prática. Clique num
+        assunto para pular direto para ele.
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {TEACHER_TOPICS.map((topic) => (
+          <a
+            key={topic.id}
+            href={`#${topic.id}`}
+            className="inline-flex h-8 items-center rounded-tile border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-muted transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
+          >
+            {topic.label}
+          </a>
+        ))}
+      </div>
+
+      <p className="mt-3 text-[13px] text-muted">
+        Quer saber mais sobre o app? <Link to="/sobre" className="font-medium text-accent">Sobre a BrainUp</Link>.
+      </p>
+
+      <Section id="comecar" title="Como começar (conta de professor)">
+        <List
+          items={[
+            <>
+              Na criação da conta, quem escolhe <Opt>Sou professor</Opt> informa o <Opt>registro funcional</Opt> (mínimo de
+              4 caracteres) e a escola onde leciona. Não tem pergunta de estudo: a conta cai direto em
+              <span className="whitespace-nowrap"> /professor</span>.
+            </>,
+            <>
+              O registro fica visível em Configurações → <Opt>Conta</Opt>, no selo “Conta de professor · registro …”.
+            </>,
+            <>
+              A navegação vira <Opt>Painel</Opt>, <Opt>Turmas</Opt>, <Opt>Ajuda</Opt> e <Opt>Configurações</Opt> — conta de
+              professor não abre as abas de estudo (Cartões, Atividades, Prática…) e aluno não entra em
+              <span className="whitespace-nowrap"> /professor</span>.
+            </>,
+            'Primeiro passo: criar a turma na aba Turmas — sem turma, o painel não tem quem acompanhar.',
+          ]}
+        />
+      </Section>
+
+      <Section id="turmas" title="Turmas — como os alunos entram">
+        <List
+          items={[
+            <>
+              <Opt>Criar turma</Opt>: escolha <Opt>Escola</Opt> e <Opt>Turma</Opt> (ano) nos dois menus e clique em Criar
+              turma. Dá para ter várias turmas, e o mesmo aluno pode estar em mais de uma.
+            </>,
+            <>
+              Cada turma recebe um <Opt>código de 6 caracteres</Opt> com botão de copiar. O aluno digita esse código em
+              Configurações → <Opt>Sua turma</Opt> e clica em “Entrar na turma”.
+            </>,
+            <>
+              Entrada automática: se a <Opt>identificação</Opt> do aluno (Configurações → Identificação do estudante) tiver
+              a <em>mesma escola e a mesma turma</em> da turma que você criou, ele aparece sozinho — a comparação é ao vivo,
+              ignora caixa e espaços sobrando, e só vale para conta de aluno.
+            </>,
+            <>
+              O cartão da turma mostra escola, número de alunos vinculados e o código — embaixo, o lembrete de onde o
+              aluno digita.
+            </>,
+            <>
+              <Opt>Remover turma</Opt> (ícone da lixeira, com confirmação) desfaz só o vínculo: os dados de cada aluno
+              continuam intactos com ele.
+            </>,
+          ]}
+        />
+      </Section>
+
+      <Section id="painel" title="Painel — o que você vê">
+        <List
+          items={[
+            <>
+              Seis números no topo: <Opt>Alunos na turma</Opt>, <Opt>Ativos hoje</Opt> (quem estudou nas últimas 24 h),
+              <Opt> Sequência média</Opt> da turma em dias, <Opt>Sessões somadas</Opt>, <Opt>Tarefas atrasadas</Opt> e
+              <Opt> Tarefas feitas</Opt> (feitas/total).
+            </>,
+            <>
+              Cada cartão de aluno traz nome, turma, <Opt>último acesso</Opt> (“há 2 h”, “ontem”, “há 5 dias”), dias de
+              estudo, quantas listas de livros gerou, o <Opt>melhor simulado</Opt> (%), as tarefas feitas/total — com o
+              número de atrasadas em vermelho quando houver — e, à direita, a chama da sequência e as sessões.
+            </>,
+            <>
+              Clicar no aluno abre o detalhe: dez números (sequência, sessões e minutos, desafios com acertos, atividades
+              extras, cartões dominados, metas cumpridas, dias de estudo, listas de livros, melhor simulado e tarefas), o
+              último acesso, a lista de tarefas com selo <Opt>Pendente</Opt>/<Opt>Atrasada</Opt>/<Opt>Feita</Opt> e o
+              <Opt> perfil de estudo</Opt> (ano, “Gosta de …”, “Dificuldade em …”).
+            </>,
+            'Sem turma aparece “Crie sua turma primeiro”; com turma e ainda sem aluno, “Nenhum aluno vinculado ainda”.',
+          ]}
+        />
+      </Section>
+
+      <Section id="tarefas" title="Tarefas da turma">
+        <List
+          items={[
+            <>
+              No fim do Painel, o formulário pede <Opt>Turma</Opt>, <Opt>Título</Opt>, <Opt>Orientações</Opt> (opcional) e
+              <Opt> Prazo</Opt> (opcional) — o botão libera quando há turma e título.
+            </>,
+            'O aluno vê a tarefa na aba Tarefas e marca como concluída; o selo sai do prazo (Feita vence atrasada, que vence pendente).',
+            <>
+              A lista mostra turma, prazo e <em>quem concluiu</em> (X/Y) — a lixeira remove a tarefa.
+            </>,
+            'As mesmas tarefas entram no boletim da semana que o responsável vê na aba Família da conta do aluno.',
+          ]}
+        />
+      </Section>
+
+      <Section id="alertas" title="Alertas e exportação">
+        <List
+          items={[
+            <>
+              O card <Opt>Alertas e exportação</Opt> (acima das tarefas) lista quem está há mais de 3 dias sem estudar,
+              com nome, turma e há quanto tempo — ou avisa “Tudo ativo: ninguém está há mais de 3 dias sem estudar”.
+            </>,
+            <>
+              <Opt>Exportar CSV da turma</Opt> baixa um arquivo <span className="whitespace-nowrap">alunos-AAAA-MM-DD.csv</span>
+              com Aluno, Turma, Sequência (dias), Sessões e Último acesso — separador “;”, abrindo direto no Excel ou no
+              Google Sheets. Fica desabilitado enquanto não houver aluno na turma.
+            </>,
+          ]}
+        />
+      </Section>
+
+      <Section id="config" title="Configurações — o que existe na conta de professor">
+        <List
+          items={[
+            <>
+              <Opt>Conta</Opt>: nome e e-mail, <Opt>Trocar de conta</Opt>, <Opt>Sair</Opt> e o selo com o seu registro
+              funcional.
+            </>,
+            <>
+              <Opt>Aparência</Opt>: modo Claro ou Escuro. <Opt>Tema</Opt>: as oito paletas liberadas — os três temas que
+              custam pontos não aparecem na conta de professor, porque pontos vêm de estudar.
+            </>,
+            <>
+              <Opt>Dados</Opt>: só o <Opt>Deletar conta</Opt>, que apaga em definitivo tudo desta conta (turmas, tarefas,
+              vínculos, perfil, progresso) e desloga. Não dá para desfazer.
+            </>,
+            'Faltam aqui “Sua turma”, “Identificação do estudante” e “Seu perfil”: são opções do lado do aluno.',
+          ]}
+        />
+      </Section>
+
+      <Section id="privacidade" title="Privacidade — o que você vê e o que não vê">
+        <List
+          items={[
+            'Você vê o progresso de estudo: sequência, sessões, tempo, desafios, atividades extras, cartões dominados, metas, dias, listas de livros, simulados, tarefas e o perfil de estudo (ano, interesses e dificuldades).',
+            'Não vê: e-mail, matrícula, chat com o assistente, pontos, conquistas nem as configurações do aluno. Cada conta vê apenas os próprios dados.',
+            'Remover a turma, ou apagar a sua conta, não apaga o que é do aluno.',
+            'Algo estranho? Recarregue a página; se continuar, fale com o administrador do app.',
+          ]}
+        />
+      </Section>
+
+      <p className="mt-6 text-[13px] text-faint">
+        Dúvida que não está nesta página? É só pedir — a gente acrescenta aqui.
       </p>
     </div>
   )

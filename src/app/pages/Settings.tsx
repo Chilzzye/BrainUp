@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 
 import { Lock, Moon, Plus, Sun } from 'lucide-react'
 
-import { INTERESTS, SCHOOL_YEARS, THEMES, subjectsForYear, type SchoolYear } from '../../shared/types'
+import { INTERESTS, SCHOOL_YEARS, THEMES, subjectsForYear, type SchoolYear, type TextSize } from '../../shared/types'
 import { SCHOOL_OPTIONS } from '../../shared/schools'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, Select, useToast } from '../components/ui'
 import { forgetAccount, listAccounts, type KnownAccount } from '../lib/accounts'
@@ -27,16 +28,25 @@ const signInUrl = (returnTo: string) => `/auth/freebuff/signin?returnTo=${encode
 /** One provider row from GET /ai/providers — status only, never the keys. */
 type ProviderStatus = { id: 'primary' | 'groq'; configured: boolean; ok: boolean; status: number; ms: number; model: string; detail: string }
 
+/** Corpo do arquivo de backup (GET /account/export). */
+type BackupPayload = { format: string; exportedAt?: number; tables: Record<string, unknown[]> }
+
 export function Settings() {
   const { data: me } = useMe()
   const { data: rewards } = useRewards()
   const toast = useToast()
-  const [confirm, setConfirm] = useState<'reset' | 'clear' | 'account' | null>(null)
+  const [confirm, setConfirm] = useState<'reset' | 'clear' | 'account' | 'import' | null>(null)
+  // Backup: arquivo escolhido, esperando a confirmação para restaurar.
+  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null)
+  const backupInput = useRef<HTMLInputElement>(null)
   const [identification, setIdentification] = useState({ school: '', className: '', number: '' })
   const [newExtra, setNewExtra] = useState('')
   const [switcher, setSwitcher] = useState(false)
   const [known, setKnown] = useState<KnownAccount[]>([])
-  const [classCode, setClassCode] = useState('')
+  // QR da turma do professor: o link /settings?codigo=XXXXXX já chega preenchido.
+  const [search] = useSearchParams()
+  const qrCode = (search.get('codigo') ?? '').trim().toUpperCase().slice(0, 8)
+  const [classCode, setClassCode] = useState(qrCode)
   // Sua turma: vínculo com o professor pelo código de 6 caracteres.
   const { data: myClasses } = useMyClasses()
   const joinClass = useApiMutation(
@@ -68,6 +78,51 @@ export function Settings() {
       toast('Biblioteca limpa')
     },
   })
+  const importBackup = useApiMutation(
+    (payload: BackupPayload) => api<{ ok: boolean }>('/account/import', { method: 'POST', json: payload }),
+    keys,
+    {
+      onSuccess: () => {
+        setConfirm(null)
+        setPendingBackup(null)
+        toast('Backup restaurado — recarregando…')
+        // Tudo mudou de uma vez: recarrega para zerar as caches do app inteiro.
+        window.location.reload()
+      },
+    },
+  )
+
+  /** Baixa tudo o que é desta conta em um .json. */
+  async function downloadBackup() {
+    try {
+      const backup = await api<BackupPayload>('/account/export')
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `brainup-backup-${new Date().toISOString().slice(0, 10)}.json`
+      link.click()
+      URL.revokeObjectURL(url)
+      toast('Backup baixado')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Não foi possível gerar o backup')
+    }
+  }
+
+  /** Lê o arquivo escolhido e só restaura depois da confirmação. */
+  async function pickBackup(file: File | undefined) {
+    if (!file) return
+    try {
+      const parsed = JSON.parse(await file.text()) as BackupPayload
+      if (parsed?.format !== 'brainup-backup-1' || typeof parsed.tables !== 'object' || parsed.tables === null || Array.isArray(parsed.tables)) {
+        throw new Error('formato')
+      }
+      setPendingBackup(parsed)
+      setConfirm('import')
+    } catch {
+      toast('Arquivo inválido: não é um backup do BrainUp')
+    }
+  }
   const pickTheme = useApiMutation((themeId: string) => api('/me/theme', { method: 'PUT', json: { themeId } }), ['me'], {
     onSuccess: () => toast('Tema atualizado'),
   })
@@ -84,6 +139,11 @@ export function Settings() {
     onSuccess: (result) => setAiTest(result),
   })
   const pickAppearance = useApiMutation((appearance: string) => api('/me/appearance', { method: 'PUT', json: { appearance } }), ['me'])
+  const saveAccess = useApiMutation(
+    (patch: { textSize?: TextSize; easyRead?: boolean; highContrast?: boolean }) =>
+      api<{ textSize: TextSize; easyRead: boolean; highContrast: boolean }>('/me/accessibility', { method: 'PUT', json: patch }),
+    ['me'],
+  )
   const pickInterests = useApiMutation((interests: string[]) => api('/me/interests', { method: 'PUT', json: { interests } }), ['me'])
   const saveExtras = useApiMutation((interests: string[]) => api('/me/extra-interests', { method: 'PUT', json: { interests } }), ['me'])
   const pickDifficulties = useApiMutation((difficulties: string[]) => api('/me/difficulties', { method: 'PUT', json: { difficulties } }), ['me'])
@@ -211,6 +271,9 @@ export function Settings() {
             </Button>
           </form>
           {joinClass.error && <p className="mt-2 text-[13px] text-danger">{joinClass.error.message}</p>}
+          {qrCode && !joinClass.isSuccess && (
+            <p className="mt-2 text-[12.5px] text-accent">Código carregado do QR da turma — é só entrar.</p>
+          )}
         </div>
       </section>
       )}
@@ -416,10 +479,69 @@ export function Settings() {
       </section>
 
       <section className="mt-8">
+        <h2 className="text-[14px] font-semibold">Acessibilidade</h2>
+        <p className="mt-0.5 text-[12.5px] text-muted">Como o texto aparece — vale para esta conta em qualquer dispositivo.</p>
+        <div className="mt-3 flex gap-2">
+          {([
+            ['normal', 'Normal'],
+            ['large', 'Grande'],
+            ['xlarge', 'Muito grande'],
+          ] as const).map(([value, label]) => {
+            const active = (me.textSize ?? 'normal') === value
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                disabled={saveAccess.isPending}
+                onClick={() => saveAccess.mutate({ textSize: value })}
+                className={cx(
+                  'h-11 flex-1 rounded-control text-[14px] font-medium transition-colors',
+                  active ? 'bg-accent text-white' : 'border border-line-strong bg-surface text-muted hover:text-fg',
+                )}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        <div className="mt-3 divide-y divide-line rounded-card bg-surface shadow-card">
+          <div className="flex items-center gap-3 p-4">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Texto fácil de ler</span>
+              <span className="block text-[12.5px] text-muted">Fonte OpenDyslexic com letras e palavras mais espaçadas — indicada para dislexia.</span>
+            </span>
+            <Button
+              variant={me.easyRead ? 'primary' : 'secondary'}
+              disabled={saveAccess.isPending}
+              onClick={() => saveAccess.mutate({ easyRead: !me.easyRead })}
+            >
+              {me.easyRead ? 'Ligado' : 'Ligar'}
+            </Button>
+          </div>
+          <div className="flex items-center gap-3 p-4">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Alto contraste</span>
+              <span className="block text-[12.5px] text-muted">Cores mais marcadas e bordas nítidas — ajuda quem tem baixa visão.</span>
+            </span>
+            <Button
+              variant={me.highContrast ? 'primary' : 'secondary'}
+              disabled={saveAccess.isPending}
+              onClick={() => saveAccess.mutate({ highContrast: !me.highContrast })}
+            >
+              {me.highContrast ? 'Ligado' : 'Ligar'}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Tema</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">Escolha a cor da interface. Vale para esta conta em qualquer dispositivo.</p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {THEMES.map((theme) => {
+          {/* Conta de professor não ganha pontos estudando — os três temas que
+              custam pontos ficam de fora (as paletas liberadas continuam). */}
+          {(isTeacher ? THEMES.filter((theme) => !theme.price) : THEMES).map((theme) => {
             const active = me.themeId === theme.id
             const price = theme.price ?? 0
             const owned = price === 0 || Boolean(rewards?.items.find((item) => item.id === theme.id)?.owned)
@@ -470,6 +592,7 @@ export function Settings() {
         </div>
       </section>
 
+      {!isTeacher && (
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Status das IAs</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">
@@ -521,6 +644,7 @@ export function Settings() {
           </div>
         </div>
       </section>
+      )}
 
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Dados</h2>
@@ -545,6 +669,32 @@ export function Settings() {
             </Button>
           </div>
           )}
+          <div className="flex items-center gap-3 p-4">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Baixar backup</span>
+              <span className="block text-[12.5px] text-muted">Arquivo .json com baralhos, progresso, perfil e histórico — guarde onde quiser.</span>
+            </span>
+            <Button onClick={() => void downloadBackup()}>Baixar</Button>
+          </div>
+          <div className="flex items-center gap-3 p-4">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Importar backup</span>
+              <span className="block text-[12.5px] text-muted">Substitui os dados desta conta pelos do arquivo. As fotos dos cartões não entram no backup.</span>
+            </span>
+            <input
+              ref={backupInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                void pickBackup(event.target.files?.[0])
+                event.target.value = ''
+              }}
+            />
+            <Button variant="secondary" onClick={() => backupInput.current?.click()}>
+              Importar
+            </Button>
+          </div>
           <div className="flex items-center gap-3 p-4">
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px] font-medium text-danger">Deletar conta</span>
@@ -617,6 +767,18 @@ export function Settings() {
       </Dialog>
       <ConfirmDialog open={confirm === 'reset'} onClose={() => setConfirm(null)} onConfirm={() => reset.mutate(undefined)} loading={reset.isPending} title="Restaurar baralhos de exemplo?" description="Seus baralhos atuais e o progresso serão substituídos." confirmLabel="Restaurar" />
       <ConfirmDialog open={confirm === 'clear'} onClose={() => setConfirm(null)} onConfirm={() => clear.mutate(undefined)} loading={clear.isPending} title="Limpar sua biblioteca?" description="Todos os baralhos, cartões e sessões serão apagados." confirmLabel="Limpar tudo" />
+      <ConfirmDialog
+        open={confirm === 'import'}
+        onClose={() => {
+          setConfirm(null)
+          setPendingBackup(null)
+        }}
+        onConfirm={() => pendingBackup && importBackup.mutate(pendingBackup)}
+        loading={importBackup.isPending}
+        title="Restaurar este backup?"
+        description="Isto substitui TODOS os dados desta conta (baralhos, progresso, perfil e turmas) pelos do arquivo escolhido. Não dá para desfazer."
+        confirmLabel="Restaurar"
+      />
       <ConfirmDialog
         open={confirm === 'account'}
         onClose={() => setConfirm(null)}

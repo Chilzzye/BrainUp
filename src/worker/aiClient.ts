@@ -123,6 +123,29 @@ export async function callProvider(env: ProviderEnv, which: ProviderName, payloa
   return attempt(plan, payload, timeoutMs)
 }
 
+/** Modelo da Groq que aceita imagem — o plano já o lista como disponível
+ *  (qwen3.8 é multimodal; ver docs do Groq "Images and Vision"). */
+export const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b'
+
+/** Chamada com imagem: mesma ida e volta dos provedores, mas o secundário
+ *  troca para o modelo multimodal (o padrão só lê texto). O payload leva
+ *  content em partes: [{type:"text"}, {type:"image_url"}]. */
+export async function callVision(
+  env: ProviderEnv,
+  key: string | null | undefined,
+  payload: Record<string, unknown>,
+  timeoutMs = 45_000,
+): Promise<ProviderResult> {
+  const plan = planFor(env, 'primary')
+  let primary: ProviderResult
+  if (plan) primary = await attempt({ ...plan, key: key ?? plan.key }, payload, timeoutMs)
+  else primary = { ok: false, status: 401, detail: 'chave primária não configurada' }
+  if (primary.ok) return primary
+  const groq = planFor(env, 'groq')
+  if (groq) return attempt({ ...groq, models: [GROQ_VISION_MODEL, GROQ_VISION_MODEL] }, payload, timeoutMs)
+  return primary
+}
+
 /** The app's single call path: primary first, secondary whenever the primary
  *  fails (any status, timeout or missing key) — so the features stay up even
  *  when one provider is over quota or down. */

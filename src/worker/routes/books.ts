@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { now } from '../db'
 import type { AppContext } from '../env'
-import type { BookPick, BooksDay } from '../../shared/types'
+import type { BookPick, BookState, BooksDay } from '../../shared/types'
 
 export const books = new Hono<AppContext>()
 
@@ -89,13 +89,19 @@ async function historyFor(db: D1Database, owner: string, day: string): Promise<{
   return rows.results.map((r) => ({ day: r.day, books: JSON.parse(r.books) as BookPick[] }))
 }
 
+/** O que o aluno já marcou: "li" ou "quero ler", por chave do livro. */
+async function statesFor(db: D1Database, owner: string): Promise<Record<string, BookState>> {
+  const rows = await db.prepare(`SELECT book_key, status FROM book_states WHERE owner_sub = ?`).bind(owner).all<{ book_key: string; status: string }>()
+  return Object.fromEntries(rows.results.map((r) => [r.book_key, r.status as BookState]))
+}
+
 // Today's picks: Open Library search by stage + interests, cached per user/day.
 books.get('/today', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const day = dayKey()
   const cached = await db.prepare(`SELECT books FROM book_picks WHERE owner_sub = ? AND day = ?`).bind(owner, day).first<{ books: string }>()
-  if (cached) return privateJson(c, { day, books: JSON.parse(cached.books) as BookPick[], stale: false, history: await historyFor(db, owner, day) } satisfies BooksDay)
+  if (cached) return privateJson(c, { day, books: JSON.parse(cached.books) as BookPick[], stale: false, history: await historyFor(db, owner, day), states: await statesFor(db, owner) } satisfies BooksDay)
 
   const [interestRows, profile, extraRows] = await db.batch([
     db.prepare(`SELECT interest FROM interests WHERE owner_sub = ? ORDER BY created_at LIMIT 2`).bind(owner),
@@ -118,7 +124,7 @@ books.get('/today', async (c) => {
   } catch {
     // Provider down: serve the most recent saved list instead of failing.
     const previous = await db.prepare(`SELECT books, day FROM book_picks WHERE owner_sub = ? ORDER BY day DESC LIMIT 1`).bind(owner).first<{ books: string; day: string }>()
-    if (previous) return privateJson(c, { day: previous.day, books: JSON.parse(previous.books) as BookPick[], stale: true, history: await historyFor(db, owner, previous.day) } satisfies BooksDay)
+    if (previous) return privateJson(c, { day: previous.day, books: JSON.parse(previous.books) as BookPick[], stale: true, history: await historyFor(db, owner, previous.day), states: await statesFor(db, owner) } satisfies BooksDay)
     return c.json({ error: 'books_unavailable', message: 'Não consegui buscar recomendações na Open Library agora. Tente de novo em instantes.' }, 502)
   }
 
@@ -133,5 +139,27 @@ books.get('/today', async (c) => {
     return c.json({ error: 'books_unavailable', message: 'A Open Library não devolveu livros para o seu perfil hoje. Tente de novo em instantes.' }, 502)
   }
   await db.prepare(`INSERT OR IGNORE INTO book_picks (owner_sub, day, books, created_at) VALUES (?, ?, ?, ?)`).bind(owner, day, JSON.stringify(picked), now()).run()
-  return privateJson(c, { day, books: picked, stale: false, history: await historyFor(db, owner, day) } satisfies BooksDay)
+  return privateJson(c, { day, books: picked, stale: false, history: await historyFor(db, owner, day), states: await statesFor(db, owner) } satisfies BooksDay)
+})
+
+/** Marca um livro como "li" ou "quero ler"; status null desmarca. */
+books.put('/state', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const input = await c.req.json<{ key?: unknown; status?: unknown }>().catch(() => ({ key: undefined, status: undefined }))
+  const key = typeof input.key === 'string' ? input.key.trim().slice(0, 60) : ''
+  const status = input.status === 'lido' || input.status === 'quero' ? input.status : null
+  if (!key) return c.json({ error: 'invalid_request', message: 'Livro inválido.' }, 400)
+  if (status) {
+    await db
+      .prepare(
+        `INSERT INTO book_states (owner_sub, book_key, status, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(owner_sub, book_key) DO UPDATE SET status = excluded.status`,
+      )
+      .bind(owner, key, status, now())
+      .run()
+  } else {
+    await db.prepare(`DELETE FROM book_states WHERE owner_sub = ? AND book_key = ?`).bind(owner, key).run()
+  }
+  return privateJson(c, { ok: true, key, status })
 })

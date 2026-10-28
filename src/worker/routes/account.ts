@@ -2,11 +2,11 @@ import { Hono } from 'hono'
 
 import { authMode, privateJson } from '../auth'
 import { buildBaseDecks } from '../baseDecks'
-import { id, mapSession, now, streakWithShield, wipeUser } from '../db'
+import { id, mapSession, now, streakWithShield, USER_TABLES, wipeUser } from '../db'
 import type { AppContext } from '../env'
 import { clearUser, freshStart, seedUser } from '../seed'
 import { newCode } from './teacher'
-import { INTERESTS, SCHOOL_LEVELS, SCHOOL_YEARS, SUBJECTS, THEMES, DEFAULT_THEME, subjectsForYear, type Appearance, type ExtraActivityKind, type Me, type SchoolLevel, type SchoolYear, type Stats } from '../../shared/types'
+import { INTERESTS, SCHOOL_LEVELS, SCHOOL_YEARS, SUBJECTS, THEMES, DEFAULT_THEME, subjectsForYear, type Appearance, type ExtraActivityKind, type Me, type SchoolLevel, type SchoolYear, type Stats, type TextSize } from '../../shared/types'
 
 export const account = new Hono<AppContext>()
 
@@ -70,7 +70,7 @@ account.get('/me', async (c) => {
   const [interestRows, difficultyRows, profile, idRow, extraRows] = await db.batch([
     db.prepare(`SELECT interest FROM interests WHERE owner_sub = ? ORDER BY created_at`).bind(user.sub),
     db.prepare(`SELECT subject FROM difficulties WHERE owner_sub = ? ORDER BY created_at`).bind(user.sub),
-    db.prepare(`SELECT onboarded_at, themeHue, themeId, schoolLevel, schoolYear, appearance, calm, role, teacher_registry FROM profile WHERE owner_sub = ?`).bind(user.sub),
+    db.prepare(`SELECT onboarded_at, themeHue, themeId, schoolLevel, schoolYear, appearance, calm, role, teacher_registry, text_size, easy_read, high_contrast FROM profile WHERE owner_sub = ?`).bind(user.sub),
     db.prepare(`SELECT school_name, class_name, student_number FROM student_profile WHERE owner_sub = ?`).bind(user.sub),
     db.prepare(`SELECT label FROM extra_interests WHERE owner_sub = ? ORDER BY created_at`).bind(user.sub)
   ])
@@ -102,6 +102,12 @@ account.get('/me', async (c) => {
     themeId: (profile.results[0] as { themeId: string | null } | undefined)?.themeId ?? DEFAULT_THEME,
     appearance: (profile.results[0] as { appearance: string | null } | undefined)?.appearance === 'dark' ? 'dark' : 'light',
     calm: Number((profile.results[0] as { calm?: number | null } | undefined)?.calm ?? 0) === 1,
+    textSize: (() => {
+      const value = (profile.results[0] as { text_size?: string | null } | undefined)?.text_size
+      return value === 'large' || value === 'xlarge' ? value : 'normal'
+    })(),
+    easyRead: Number((profile.results[0] as { easy_read?: number | null } | undefined)?.easy_read ?? 0) === 1,
+    highContrast: Number((profile.results[0] as { high_contrast?: number | null } | undefined)?.high_contrast ?? 0) === 1,
     schoolLevel: cleanLevel((profile.results[0] as { schoolLevel: string | null } | undefined)?.schoolLevel),
     schoolYear: cleanYear((profile.results[0] as { schoolYear: string | null } | undefined)?.schoolYear),
     difficulties: (difficultyRows.results as { subject: string }[]).map((r) => r.subject),
@@ -292,6 +298,25 @@ account.put('/me/appearance', async (c) => {
   return privateJson(c, { appearance })
 })
 
+// Acessibilidade: tamanho do texto, leitura fácil e alto contraste —
+// preferências da conta, aplicadas no <html> pelo cliente.
+account.put('/me/accessibility', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const input = await c.req.json<{ textSize?: unknown; easyRead?: unknown; highContrast?: unknown }>().catch(() => ({}) as { textSize?: unknown; easyRead?: unknown; highContrast?: unknown })
+  const textSize: TextSize = input.textSize === 'large' || input.textSize === 'xlarge' ? input.textSize : 'normal'
+  const easyRead = input.easyRead === true ? 1 : 0
+  const highContrast = input.highContrast === true ? 1 : 0
+  await db
+    .prepare(
+      `INSERT INTO profile (owner_sub, onboarded_at, themeHue, text_size, easy_read, high_contrast, updated_at) VALUES (?, NULL, 250, ?, ?, ?, ?)
+       ON CONFLICT(owner_sub) DO UPDATE SET text_size = excluded.text_size, easy_read = excluded.easy_read, high_contrast = excluded.high_contrast, updated_at = excluded.updated_at`,
+    )
+    .bind(owner, textSize, easyRead, highContrast, now())
+    .run()
+  return privateJson(c, { textSize, easyRead: easyRead === 1, highContrast: highContrast === 1 })
+})
+
 // Fewer animations and movements — the monitor's "modo calmo" for students
 // who need less stimulation.
 account.put('/me/calm', async (c) => {
@@ -458,7 +483,7 @@ account.get('/stats', async (c) => {
     db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE owner_sub = ?`).bind(owner),
     db
       .prepare(
-        `SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS n, SUM(score) AS s, SUM(total) AS t FROM sessions WHERE owner_sub = ? AND created_at >= ? GROUP BY day ORDER BY day`,
+        `SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS n, SUM(score) AS s, SUM(total) AS t, SUM(duration_ms) AS ms FROM sessions WHERE owner_sub = ? AND created_at >= ? GROUP BY day ORDER BY day`,
       )
       .bind(owner, since),
     db.prepare(`SELECT s.*, d.title AS deck_title FROM sessions s LEFT JOIN decks d ON d.id = s.deck_id WHERE s.owner_sub = ? ORDER BY s.created_at DESC LIMIT 12`).bind(owner),
@@ -474,7 +499,9 @@ account.get('/stats', async (c) => {
     db.prepare(`SELECT day, correct, total FROM activity_scores WHERE owner_sub = ?`).bind(owner),
     // Progresso: history of daily challenges (with their subjects)…
     db.prepare(`SELECT day, correct, total FROM activity_scores WHERE owner_sub = ? ORDER BY day DESC LIMIT 30`).bind(owner),
-    db.prepare(`SELECT day, questions FROM activities WHERE owner_sub = ? ORDER BY day DESC LIMIT 30`).bind(owner),
+    // Só as linhas de dia puro (YYYY-MM-DD): as de foco (`2026-10-28-Matemática`)
+    // e as de simulado (`mock-…`) são cache, não histórico do desafio.
+    db.prepare(`SELECT day, questions FROM activities WHERE owner_sub = ? AND length(day) = 10 ORDER BY day DESC LIMIT 30`).bind(owner),
     // …and of the Brincar games, aggregated per day/content.
     db.prepare(`SELECT game, SUM(plays) AS n FROM play_logs WHERE owner_sub = ? GROUP BY game`).bind(owner),
     db.prepare(`SELECT source, topic, SUM(plays) AS n FROM play_logs WHERE owner_sub = ? AND game IN ('memory', 'columns') GROUP BY source, topic ORDER BY n DESC LIMIT 12`).bind(owner),
@@ -485,7 +512,7 @@ account.get('/stats', async (c) => {
     db.prepare(`SELECT day, kind, subject, correct, total FROM extra_scores WHERE owner_sub = ? ORDER BY day DESC LIMIT 30`).bind(owner),
   ])
 
-  const byDay = new Map((days.results as { day: string; n: number; s: number; t: number }[]).map((r) => [r.day, r]))
+  const byDay = new Map((days.results as { day: string; n: number; s: number; t: number; ms: number }[]).map((r) => [r.day, r]))
   const challengeByDay = new Map(
     (challengeRows.results as { day: string; correct: number; total: number }[]).map((r) => [r.day, r]),
   )
@@ -501,6 +528,8 @@ account.get('/stats', async (c) => {
     series.push({
       date: key,
       sessions: Number(row?.n ?? 0),
+      // Minutos do dia — base da comparação "semana vs semana".
+      minutes: Math.round(Number(row?.ms ?? 0) / 60_000),
       accuracy: row && Number(row.t) ? Math.round((Number(row.s) / Number(row.t)) * 100) : null,
       // A day without sessions can still be a study day: the daily challenge.
       activityAccuracy: challenge && challengeTotal > 0 ? Math.round((Number(challenge.correct) / challengeTotal) * 100) : null,
@@ -632,6 +661,116 @@ account.post('/account/reset', async (c) => {
 account.delete('/account/data', async (c) => {
   await clearUser(c.get('db'), c.get('user').sub)
   return privateJson(c, { ok: true })
+})
+
+/* --------------------------- Backup da conta ---------------------------
+ * Exporta tudo o que pertence a esta conta em JSON (baralhos, cartões,
+ * progresso, perfil, turmas, vínculos de família…) e restaura de volta.
+ * As imagens dos cartões moram no R2 e NÃO entram no arquivo — só os
+ * image_key, então um cartão com foto vira sem foto depois de restaurar
+ * uma conta apagada. */
+
+const BACKUP_FORMAT = 'brainup-backup-1'
+// Tabelas do backup sem coluna owner_sub: o dono da tarefa é teacher_sub e o
+// vínculo de família aponta para aluno E responsável — tratadas à parte.
+const BACKUP_EXTRA_TABLES = ['assignments', 'family_links']
+
+type BackupTables = Record<string, Record<string, unknown>[]>
+
+account.get('/account/export', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const names = [...USER_TABLES, ...BACKUP_EXTRA_TABLES]
+  const batches = await db.batch([
+    ...USER_TABLES.map((table) => db.prepare(`SELECT * FROM ${table} WHERE owner_sub = ?`).bind(owner)),
+    db.prepare(`SELECT * FROM assignments WHERE teacher_sub = ?`).bind(owner),
+    db.prepare(`SELECT * FROM family_links WHERE family_sub = ? OR student_sub = ?`).bind(owner, owner),
+  ])
+  const tables: BackupTables = {}
+  names.forEach((name, i) => {
+    tables[name] = ((batches[i] as { results?: unknown[] }).results ?? []) as Record<string, unknown>[]
+  })
+  return privateJson(c, { format: BACKUP_FORMAT, exportedAt: now(), tables })
+})
+
+account.post('/account/import', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const payload = await c.req.json<{ format?: unknown; tables?: unknown }>().catch(() => null)
+  const tables = payload?.tables
+  if (!payload || payload.format !== BACKUP_FORMAT || typeof tables !== 'object' || tables === null || Array.isArray(tables)) {
+    return c.json({ error: 'bad_request', message: 'Arquivo de backup inválido.' }, 400)
+  }
+
+  // Valida TUDO antes de apagar qualquer linha: colunas que existem, valores
+  // que o D1 aceita (string/número/booleano/null) e obrigatorias preenchidas.
+  const plan: BackupTables = {}
+  for (const [name, rows] of Object.entries(tables as Record<string, unknown>)) {
+    if (!USER_TABLES.includes(name) && !BACKUP_EXTRA_TABLES.includes(name)) {
+      return c.json({ error: 'bad_request', message: `Backup inválido: tabela "${name}" não existe.` }, 400)
+    }
+    if (!Array.isArray(rows)) return c.json({ error: 'bad_request', message: 'Backup inválido.' }, 400)
+    const info = await db.prepare(`PRAGMA table_info(${name})`).all<{ name: string; notnull: number; dflt_value: unknown }>()
+    const columns = new Map(info.results.map((col) => [col.name, col]))
+    const cleaned: Record<string, unknown>[] = []
+    for (const row of rows) {
+      if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+        return c.json({ error: 'bad_request', message: 'Backup inválido.' }, 400)
+      }
+      const out: Record<string, unknown> = {}
+      for (const [key, value] of Object.entries(row)) {
+        const col = columns.get(key)
+        if (!col) continue // coluna que não existe mais: ignorada
+        const type = typeof value
+        if (value !== null && type !== 'string' && type !== 'number' && type !== 'boolean') {
+          return c.json({ error: 'bad_request', message: `Backup inválido: valor inesperado em ${name}.${key}.` }, 400)
+        }
+        out[key] = value
+      }
+      if (name === 'assignments') out.teacher_sub = owner
+      else if (name === 'family_links') {
+        // Vínculo é dos dois lados: só restaura os que envolvem ESTA conta.
+        if (out.family_sub !== owner && out.student_sub !== owner) continue
+      } else out.owner_sub = owner
+      for (const col of columns.values()) {
+        if (col.notnull && col.dflt_value === null && !(col.name in out)) {
+          return c.json({ error: 'bad_request', message: `Backup inválido: ${name}.${col.name} ausente.` }, 400)
+        }
+      }
+      cleaned.push(out)
+    }
+    plan[name] = cleaned
+  }
+
+  // Um batch só: apagar e regravar acontece tudo (ou nada), sem ficar a meio.
+  const statements = []
+  let rows = 0
+  for (const [name, list] of Object.entries(plan)) {
+    if (name === 'family_links') statements.push(db.prepare(`DELETE FROM family_links WHERE family_sub = ? OR student_sub = ?`).bind(owner, owner))
+    else if (name === 'assignments') statements.push(db.prepare(`DELETE FROM assignments WHERE teacher_sub = ?`).bind(owner))
+    else statements.push(db.prepare(`DELETE FROM ${name} WHERE owner_sub = ?`).bind(owner))
+    for (const row of list) {
+      const keys = Object.keys(row)
+      statements.push(
+        db
+          .prepare(`INSERT INTO ${name} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
+          .bind(...keys.map((key) => row[key] as string | number | boolean | null)),
+      )
+      rows += 1
+    }
+  }
+  if (statements.length > 5000) {
+    return c.json({ error: 'bad_request', message: 'Backup grande demais para restaurar de uma vez.' }, 400)
+  }
+  try {
+    await db.batch(statements)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`account: importação de backup falhou (${message})`)
+    return c.json({ error: 'bad_request', message: 'Não foi possível restaurar este backup.' }, 400)
+  }
+  console.log(`account: backup importado (${rows} linhas em ${Object.keys(plan).length} tabelas)`)
+  return privateJson(c, { ok: true, rows, tables: Object.keys(plan).length })
 })
 
 // Deletes the account itself: every row of this user (and their card images

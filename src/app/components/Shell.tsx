@@ -1,4 +1,4 @@
-import { ChartColumn, ClipboardList, CircleHelp, Ellipsis, Flame, Gamepad2, HeartHandshake, House, Layers, ListChecks, Settings, School, Star, Target, Trophy, Users } from 'lucide-react'
+import { ChartColumn, ClipboardList, CircleHelp, Ellipsis, Flame, Gamepad2, HeartHandshake, House, Layers, ListChecks, Map as MapIcon, Settings, School, Star, Target, Trophy, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
@@ -25,6 +25,7 @@ const navItems = [
   { to: '/metas', label: 'Metas', icon: Target, end: false },
   { to: '/conquistas', label: 'Conquistas', icon: Trophy, end: false },
   { to: '/stats', label: 'Progresso', icon: ChartColumn, end: false },
+  { to: '/trilha', label: 'Trilha', icon: MapIcon, end: false },
   { to: '/familia', label: 'Família', icon: HeartHandshake, end: false },
   { to: '/ajuda', label: 'Ajuda', icon: CircleHelp, end: false },
   { to: '/settings', label: 'Configurações', icon: Settings, end: false },

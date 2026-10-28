@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
-import type { FamilyStudent } from '../../shared/types'
+import type { FamilyStudent, FamilyWeek, HouseholdWeek } from '../../shared/types'
 import { assignmentsFor, weeklyDigest } from './study'
 
 /** Área do responsável: espelho da área do professor — conta própria,
@@ -73,6 +73,47 @@ family.post('/unlink', async (c) => {
   return privateJson(c, { ok: true })
 })
 
+/** Semana da casa: a soma de todos os alunos conectados — a união dos dias
+ *  (dois filhos no mesmo dia contam um), a soma do resto e a semana de cada. */
+family.get('/household', async (c) => {
+  const db = c.get('db')
+  const familySub = c.get('user').sub
+  const rows = await db
+    .prepare(
+      `SELECT l.student_sub AS sub, u.display_name
+         FROM family_links l LEFT JOIN users u ON u.owner_sub = l.student_sub
+        WHERE l.family_sub = ? ORDER BY l.created_at`,
+    )
+    .bind(familySub)
+    .all<{ sub: string; display_name: string | null }>()
+  const students = rows.results
+  if (students.length === 0) return privateJson(c, { students: 0, stats: null, kids: [] } satisfies HouseholdWeek)
+
+  const digests = await Promise.all(students.map((student) => weeklyDigest(db, student.sub)))
+  const daySet = new Set<string>()
+  const stats: FamilyWeek = { days: 0, minutes: 0, challenges: 0, correct: 0, total: 0, books: 0, mastered: 0 }
+  for (const digest of digests) {
+    for (const day of digest.days) daySet.add(day)
+    stats.minutes += digest.stats.minutes
+    stats.challenges += digest.stats.challenges
+    stats.correct += digest.stats.correct
+    stats.total += digest.stats.total
+    stats.books += digest.stats.books
+    stats.mastered += digest.stats.mastered
+  }
+  stats.days = daySet.size
+  const body: HouseholdWeek = {
+    students: students.length,
+    stats,
+    kids: students.map((student, index) => ({
+      sub: student.sub,
+      name: student.display_name?.trim() || 'Aluno',
+      stats: digests[index].stats,
+    })),
+  }
+  return privateJson(c, body)
+})
+
 /** Boletim de um aluno conectado: resumo da semana, números e tarefas. */
 family.get('/report', async (c) => {
   const db = c.get('db')
@@ -86,10 +127,22 @@ family.get('/report', async (c) => {
 
   const userRow = await db.prepare(`SELECT display_name FROM users WHERE owner_sub = ?`).bind(studentSub).first<{ display_name: string | null }>()
   const [digest, tasks] = await Promise.all([weeklyDigest(db, studentSub), assignmentsFor(db, studentSub)])
+  // Última atividade, mesma régua do painel do professor (sessões, desafios e
+  // jogos): é o que alimenta o alerta "há mais de 3 dias sem estudar".
+  const seen = await db.batch([
+    db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM sessions WHERE owner_sub = ?`).bind(studentSub),
+    db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM activity_scores WHERE owner_sub = ?`).bind(studentSub),
+    db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM play_logs WHERE owner_sub = ?`).bind(studentSub),
+  ])
+  const lastSeen = seen.reduce((max, result) => {
+    const t = Number((result.results[0] as { t?: number } | undefined)?.t ?? 0)
+    return Number.isFinite(t) ? Math.max(max, t) : max
+  }, 0)
   return privateJson(c, {
     student: { sub: studentSub, name: userRow?.display_name?.trim() || 'Aluno', linkedAt: Number(link.created_at) },
     summary: digest.template,
     stats: digest.stats,
     tasks,
+    lastSeenAt: lastSeen > 0 ? lastSeen : null,
   })
 })

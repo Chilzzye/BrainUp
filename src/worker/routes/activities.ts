@@ -2,10 +2,12 @@ import { Hono } from 'hono'
 
 import { AI_NOT_CONFIGURED, callModel, hasAi } from '../aiClient'
 import { privateJson } from '../auth'
-import { now } from '../db'
+import { addTopicScore, now } from '../db'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
 import type { ActivityDay, ActivityQuestion, ExtraActivity } from '../../shared/types'
+import { SUBJECTS, subjectsForYear } from '../../shared/types'
+import { topicsFor } from '../curriculum'
 import { providerMessage } from './ai'
 
 export const activities = new Hono<AppContext>()
@@ -15,7 +17,7 @@ const dayKey = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America
 
 const SYSTEM = [
   'Você monta o desafio diário de estudos do BrainUp, no estilo Duolingo, para estudantes da escola pública brasileira (BNCC).',
-  'Formato: SOMENTE JSON no formato {"questions":[{"kind":"mc|tf|fill","subject":"...","prompt":"...","options":["a","b","c","d"],"answer":0,"explanation":"..."}]}',
+  'Formato: SOMENTE JSON no formato {"questions":[{"kind":"mc|tf|fill","subject":"...","topic":"...","prompt":"...","options":["a","b","c","d"],"answer":0,"explanation":"..."}]}',
   'Regras das 8 perguntas:',
   '- Pelo menos 3 com kind "mc": 4 alternativas curtas (uma correta).',
   '- Pelo menos 2 com kind "tf": options exatamente ["Verdadeiro", "Falso"], answer 0 ou 1.',
@@ -23,6 +25,7 @@ const SYSTEM = [
   '- "answer" é sempre o índice (0-based) da alternativa correta, como número.',
   '- "explanation" é obrigatória: no máximo 15 palavras explicando a resposta. Seja conciso em tudo: alternativas de no máximo 10 palavras.',
   '- "subject" deve ser uma das matérias permitidas no perfil do aluno.',
+  '- "topic" deve ser um dos tópicos da matéria listados no pedido (copie tal e qual); se nenhum se encaixar, use "".',
   '- Priorize as matérias em que o aluno tem dificuldade; use os interesses dele (esporte, games, arte...) como contexto dos enunciados, sem inventar fatos.',
   '- Dificuldade adequada ao ano escolar informado; português do Brasil; nada de markdown ou comentários.',
 ].join('\n')
@@ -109,10 +112,12 @@ export function parseQuestions(content: string): ActivityQuestion[] {
       answer = answerNumber
     }
     const subjectRaw = q.subject ?? q.materia
+    const topicRaw = q.topic ?? q.topico
     const explanationRaw = q.explanation ?? q.explicacao ?? q.porque
     out.push({
       kind,
       subject: typeof subjectRaw === 'string' && subjectRaw.trim() ? subjectRaw.trim().slice(0, 60) : null,
+      topic: typeof topicRaw === 'string' && topicRaw.trim() ? topicRaw.trim().slice(0, 60) : null,
       prompt,
       options,
       answer,
@@ -123,30 +128,60 @@ export function parseQuestions(content: string): ActivityQuestion[] {
 }
 
 // Today's challenge: generated once by AI, then served from D1 all day.
+// `?subject=` troca o foco: cada matéria vira um conjunto próprio por dia, com
+// teto de gerações para não esgotar a cota (mesma ideia do simulado).
+const CHALLENGE_FOCUS_LIMIT = 4
 activities.get('/today', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const day = dayKey()
-  const [cached, scoreRow] = await db.batch([
-    db.prepare(`SELECT questions FROM activities WHERE owner_sub = ? AND day = ?`).bind(owner, day),
+  const subjectRaw = c.req.query('subject') ?? ''
+  const subject = (SUBJECTS as readonly string[]).includes(subjectRaw) ? subjectRaw : null
+  // Linha de cache: `2026-10-28` (padrão) ou `2026-10-28-Matemática` (foco).
+  const cacheDay = subject ? `${day}-${subject}` : day
+  const [cached, scoreRow, focusedRows] = await db.batch([
+    db.prepare(`SELECT questions FROM activities WHERE owner_sub = ? AND day = ?`).bind(owner, cacheDay),
     db.prepare(`SELECT correct, total FROM activity_scores WHERE owner_sub = ? AND day = ?`).bind(owner, day),
+    db.prepare(`SELECT COUNT(*) AS n FROM activities WHERE owner_sub = ? AND day LIKE ?`).bind(owner, `${day}-%`),
   ])
   const score =
     scoreRow.results[0] !== undefined
       ? { correct: Number((scoreRow.results[0] as { correct: number }).correct), total: Number((scoreRow.results[0] as { total: number }).total) }
       : null
+  const focus = { subject }
   const row = cached.results[0] as { questions: string } | undefined
-  if (row) return privateJson(c, { day, questions: JSON.parse(row.questions) as ActivityQuestion[], score } satisfies ActivityDay)
+  if (row) return privateJson(c, { day, questions: JSON.parse(row.questions) as ActivityQuestion[], score, focus } satisfies ActivityDay)
 
   const key = c.env.AI_API_KEY ?? c.env.BRAINUP
   if (!hasAi(c.env)) {
     return c.json({ error: 'ai_not_configured', message: AI_NOT_CONFIGURED }, 503)
   }
+  const made = Number((focusedRows.results[0] as { n: number } | undefined)?.n ?? 0)
+  if (subject && made >= CHALLENGE_FOCUS_LIMIT) {
+    return c.json(
+      { error: 'challenge_limit', message: `Você já montou ${CHALLENGE_FOCUS_LIMIT} desafios com matéria escolhida hoje. O de amanhã já vem novo — dá para refazer o de hoje.` },
+      429,
+    )
+  }
   const lines = await profileLines(db, owner)
+  const focusLine = subject ? `Foco pedido pelo aluno: somente a matéria ${subject}. As 8 perguntas devem ser todas dessa matéria, no nível do ano dele.` : ''
+  // Tópicos do ano: a IA aponta de qual tópico é cada pergunta — é o que a
+  // Trilha usa para mostrar o que o aluno já domina e o que falta.
+  const yearRow = await db.prepare(`SELECT schoolYear FROM profile WHERE owner_sub = ?`).bind(owner).first<{ schoolYear: string | null }>()
+  const year = yearRow?.schoolYear ?? null
+  const topicMap = Object.fromEntries(
+    subjectsForYear(year)
+      .map((name) => [name, topicsFor(year ?? '', name)] as const)
+      .filter(([, list]) => list.length > 0),
+  )
+  const topicsLine =
+    Object.keys(topicMap).length > 0
+      ? `Tópicos por matéria do ano do aluno (copie no campo "topic" exatamente um deles, em minúsculas; se nenhum se encaixar, use ""): ${JSON.stringify(topicMap)}`
+      : ''
   const result = await callModel(
     c.env,
     key,
-    { temperature: 0.7, max_tokens: 4000, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: lines.join('\n') }] },
+    { temperature: 0.7, max_tokens: 4000, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [...lines, focusLine, topicsLine].filter(Boolean).join('\n') }] },
     35_000,
   )
   if (!result.ok) return c.json({ error: 'ai_failed', message: providerMessage(result) }, 502)
@@ -158,21 +193,34 @@ activities.get('/today', async (c) => {
   }
   await db
     .prepare(`INSERT OR IGNORE INTO activities (owner_sub, day, questions, created_at) VALUES (?, ?, ?, ?)`)
-    .bind(owner, day, JSON.stringify(questions), now())
+    .bind(owner, cacheDay, JSON.stringify(questions), now())
     .run()
-  return privateJson(c, { day, questions, score } satisfies ActivityDay)
+  return privateJson(c, { day, questions, score, focus } satisfies ActivityDay)
 })
 
 // Best result of the day: a later attempt can raise it, never lower it.
 activities.post('/score', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<{ correct?: unknown; total?: unknown }>().catch(() => ({}) as { correct?: unknown; total?: unknown })
+  const input = await c.req.json<{ correct?: unknown; total?: unknown; items?: unknown }>().catch(() => ({}) as { correct?: unknown; total?: unknown; items?: unknown })
   const total = Number(input.total)
   const correct = Number(input.correct)
   if (!Number.isInteger(total) || total < 1 || total > 50 || !Number.isInteger(correct) || correct < 0 || correct > total) {
     return c.json({ error: 'bad_request', message: 'Placar inválido.' }, 400)
   }
+  // Por questão: de qual matéria/tópico era cada uma e se acertou — alimenta
+  // o mapa de progresso (Trilha). Opcional: cliente antigo continua valendo.
+  const rawItems = Array.isArray(input.items) ? input.items : []
+  const items = rawItems
+    .slice(0, 50)
+    .flatMap((raw) => {
+      const item = raw as Record<string, unknown> | null
+      if (!item || typeof item !== 'object') return []
+      const itemSubject = typeof item.subject === 'string' && (SUBJECTS as readonly string[]).includes(item.subject) ? item.subject : ''
+      const itemTopic = typeof item.topic === 'string' && item.topic.trim() ? item.topic.trim().slice(0, 60) : 'geral'
+      if (!itemSubject || typeof item.ok !== 'boolean') return []
+      return [{ subject: itemSubject, topic: itemTopic, ok: item.ok }]
+    })
   const day = dayKey()
   await db
     .prepare(
@@ -182,6 +230,7 @@ activities.post('/score', async (c) => {
     .bind(owner, day, correct, total, now())
     .run()
   const row = await db.prepare(`SELECT correct, total FROM activity_scores WHERE owner_sub = ? AND day = ?`).bind(owner, day).first<{ correct: number; total: number }>()
+  for (const item of items) await addTopicScore(db, owner, item.subject, item.topic, item.ok ? 1 : 0, 1)
   return privateJson(c, { score: { correct: Number(row?.correct ?? correct), total: Number(row?.total ?? total) } })
 })
 

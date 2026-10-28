@@ -95,7 +95,15 @@ export function Library() {
         <section className="mt-8 rounded-card bg-surface p-4 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[14px] font-semibold">Fila de revisão 🃏</h2>
-            <span className="text-[12.5px] text-faint tabular-nums">{totalDue} {totalDue === 1 ? 'cartão' : 'cartões'} pendente{totalDue === 1 ? '' : 's'} hoje</span>
+            <span className="inline-flex items-center gap-2.5">
+              <span className="text-[12.5px] text-faint tabular-nums">{totalDue} {totalDue === 1 ? 'cartão' : 'cartões'} pendente{totalDue === 1 ? '' : 's'} hoje</span>
+              <Link
+                to="/revisar"
+                className="inline-flex h-8 items-center rounded-tile bg-accent px-3 text-[12.5px] font-semibold text-white transition-colors hover:opacity-90"
+              >
+                Revisar todos agora
+              </Link>
+            </span>
           </div>
           <p className="mt-1 text-[12.5px] leading-snug text-muted">
             A repetição espaçada traz de volta os cartões que você ainda não dominou — comece pelos mais atrasados.

@@ -136,9 +136,44 @@ export function Redacao() {
                 </li>
               ))}
             </ul>
+            <Evolution items={items} />
           </Card>
         </div>
       </div>
     </div>
+  )
+}
+
+/** Evolução por competência: a última redação frente à anterior (quando há
+ *  duas gravadas com nota por competência — as antigas guardam só o total). */
+function Evolution({ items }: { items: EssayRecord[] }) {
+  const withScore = items.filter((row) => (row.competences?.length ?? 0) > 0)
+  const latest = withScore[0]
+  const previous = withScore[1]
+  if (!latest) return null
+  return (
+    <section className="mt-5">
+      <h3 className="text-[13px] font-semibold">Evolução por competência</h3>
+      <p className="mt-0.5 text-[11.5px] text-faint">
+        A última redação frente à anterior{previous ? ` (${new Date(previous.createdAt).toLocaleDateString('pt-BR')})` : ''}.
+      </p>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {latest.competences!.map((comp, i) => {
+          const before = previous?.competences?.[i]?.name === comp.name ? previous.competences![i].score : undefined
+          const delta = before === undefined ? null : comp.score - before
+          return (
+            <li key={comp.name} className="flex items-center justify-between gap-3 rounded-tile bg-surface-2 px-3 py-2">
+              <span className="min-w-0 truncate text-[12.5px]">{comp.name}</span>
+              <span className="flex shrink-0 items-center gap-2 text-[12.5px] tabular-nums">
+                <span className="font-semibold">{comp.score}</span>
+                <span className={delta === null || delta === 0 ? 'text-faint' : delta > 0 ? 'text-accent' : 'text-warning'}>
+                  {delta === null ? '—' : delta > 0 ? `↑ +${delta}` : delta < 0 ? `↓ ${delta}` : '→ 0'}
+                </span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

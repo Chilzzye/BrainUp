@@ -1,18 +1,27 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, PartyPopper, RotateCcw, X } from 'lucide-react'
+import { Camera, Check, PartyPopper, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 
-import { Button, Spinner } from '../components/ui'
-import { api, ApiError } from '../lib/api'
+import { Button, Field, Select, Spinner } from '../components/ui'
+import { api, ApiError, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
 import { ExtraPlayer, ExtraSection } from './Extras'
 import type { ActivityDay, ExtraActivityKind } from '../../shared/types'
+import { subjectsForYear } from '../../shared/types'
 
 /** The daily challenge: 8 AI-generated questions, Duolingo style. */
 export function ActivitiesPage() {
   const client = useQueryClient()
-  const query = useQuery({ queryKey: ['activity'], queryFn: () => api<ActivityDay>('/activities/today'), retry: 1 })
+  const { data: me } = useMe()
+  // Matéria escolhida: cada foco tem o seu conjunto por dia (cache no servidor).
+  const [subject, setSubject] = useState('')
+  const query = useQuery({
+    queryKey: ['activity', subject],
+    queryFn: () => api<ActivityDay>(`/activities/today${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`),
+    retry: 1,
+  })
   const [playing, setPlaying] = useState(false)
   const [index, setIndex] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
@@ -29,7 +38,9 @@ export function ActivitiesPage() {
   async function saveScore(finalCorrect: number) {
     setSaving(true)
     try {
-      await api('/activities/score', { method: 'POST', json: { correct: finalCorrect, total } })
+      // Por questão (matéria/tópico/acerto): alimenta o mapa da aba Trilha.
+      const items = questions.map((q, i) => ({ subject: q.subject, topic: q.topic, ok: results[i] === true }))
+      await api('/activities/score', { method: 'POST', json: { correct: finalCorrect, total, items } })
       await client.invalidateQueries({ queryKey: ['activity'] })
     } catch {
       // The run stays on screen even if the save fails; the next try re-sends.
@@ -53,6 +64,16 @@ export function ActivitiesPage() {
 
   function restart() {
     setPlaying(true)
+    setIndex(0)
+    setPicked(null)
+    setResults([])
+  }
+
+  /** Troca a matéria e volta para a tela inicial do desafio. */
+  function pickSubject(next: string) {
+    if (next === subject) return
+    setSubject(next)
+    setPlaying(false)
     setIndex(0)
     setPicked(null)
     setResults([])
@@ -140,9 +161,43 @@ export function ActivitiesPage() {
           <p className="mx-auto mt-2 max-w-[420px] text-balance text-[14.5px] text-muted">
             {total} perguntas de verdadeiro ou falso, múltipla escolha e lacunas, com explicação depois de cada resposta. Leva cerca de 2 minutos.
           </p>
-          <Button variant="primary" className="mt-5" onClick={() => setPlaying(true)}>
-            {best ? 'Praticar de novo' : 'Começar desafio'}
+
+          {/* Matéria do desafio: o servidor guarda um conjunto por matéria,
+              então trocar de foco não repete as perguntas de hoje. */}
+          <div className="mx-auto mt-5 flex max-w-[360px] items-end gap-2 text-left">
+            <Field label="Matéria" className="flex-1">
+              <Select value={subject} onChange={(e) => pickSubject(e.target.value)} aria-label="Matéria do desafio">
+                <option value="">Como o app já escolhe</option>
+                {subjectsForYear(me?.schoolYear ?? null).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          {query.data?.focus.subject && (
+            <p className="mt-2 text-[12.5px] text-accent">Desafio só de {query.data.focus.subject} — outro foco hoje é outro conjunto.</p>
+          )}
+
+          <Button variant="primary" className="mt-5" onClick={() => setPlaying(true)} disabled={query.isFetching || total === 0}>
+            {query.isFetching ? 'Montando…' : best ? 'Praticar de novo' : 'Começar desafio'}
           </Button>
+
+          {/* Prova de papel: o cartão de resposta fotografado, corrigido na hora. */}
+          <div className="mx-auto mt-6 flex max-w-[520px] items-center justify-between gap-3 rounded-card bg-surface px-4 py-3.5 text-left shadow-card">
+            <span className="min-w-0">
+              <span className="block text-[13.5px] font-medium">Prova de papel?</span>
+              <span className="block text-[12.5px] text-muted">Fotografe o cartão de resposta e veja a correção por foto.</span>
+            </span>
+            <Link
+              to="/gabarito"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-control border border-line-strong bg-surface px-3.5 text-[13px] font-medium text-muted transition-colors hover:border-accent hover:text-accent"
+            >
+              <Camera className="size-4" />
+              Corrigir por foto
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="mt-6">

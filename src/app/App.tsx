@@ -14,6 +14,8 @@ import { About } from './pages/About'
 import { Deck } from './pages/Deck'
 import { Familia } from './pages/Familia'
 import { Flashcards } from './pages/Flashcards'
+import { Gabarito } from './pages/Gabarito'
+import { Review } from './pages/Review'
 import { GoalsPage } from './pages/Goals'
 import { Help } from './pages/Help'
 import { Home } from './pages/Home'
@@ -27,6 +29,7 @@ import { RewardsPage } from './pages/Rewards'
 import { Settings } from './pages/Settings'
 import { SetupNeeded, SignIn } from './pages/SignIn'
 import { StatsPage } from './pages/Stats'
+import { Trilha } from './pages/Trilha'
 import { TeacherClasses, TeacherHome } from './pages/Teacher'
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
@@ -54,9 +57,21 @@ function useTheme(themeId: string | undefined, appearance: string | undefined) {
   }, [themeId, appearance])
 }
 
+/** Acessibilidade (Configurações → Acessibilidade): tamanho do texto,
+ *  fonte de leitura fácil e alto contraste — atributos no <html>, como o tema. */
+function useAccessibility(textSize: string | undefined, easyRead: boolean | undefined, highContrast: boolean | undefined) {
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.textSize = textSize === 'large' || textSize === 'xlarge' ? textSize : 'normal'
+    root.dataset.easyRead = easyRead ? '1' : '0'
+    root.dataset.contrast = highContrast ? 'high' : 'normal'
+  }, [textSize, easyRead, highContrast])
+}
+
 function Gate() {
   const me = useMe()
   useTheme(me.data?.themeId, me.data?.appearance)
+  useAccessibility(me.data?.textSize, me.data?.easyRead, me.data?.highContrast)
   // Remembers this device's accounts for the switcher panel (display only).
   useEffect(() => {
     const data = me.data
@@ -88,6 +103,8 @@ function Gate() {
                   Os alunos entram pelo código que cada um gera na aba Família. */}
               <Route index element={<Navigate to="/familia" replace />} />
               <Route path="familia" element={<Familia />} />
+              {/* A fila de revisão é coisa do aluno. */}
+              <Route path="revisar" element={<Navigate to="/familia" replace />} />
             </>
           ) : isTeacher ? (
             <>
@@ -109,7 +126,10 @@ function Gate() {
               <Route path="redacao" element={<Navigate to="/" replace />} />
               <Route path="ranking" element={<Navigate to="/" replace />} />
               <Route path="tarefas" element={<Navigate to="/" replace />} />
+              <Route path="trilha" element={<Navigate to="/" replace />} />
+              <Route path="gabarito" element={<Navigate to="/" replace />} />
               <Route path="familia" element={<Navigate to="/" replace />} />
+              <Route path="revisar" element={<Navigate to="/" replace />} />
               <Route path="decks/:id" element={<Navigate to="/" replace />} />
             </>
           ) : (
@@ -121,8 +141,14 @@ function Gate() {
               <Route path="metas" element={<GoalsPage />} />
               <Route path="conquistas" element={<RewardsPage />} />
               <Route path="stats" element={<StatsPage />} />
+              {/* Mapa de progresso por tópico. */}
+              <Route path="trilha" element={<Trilha />} />
+              {/* Correção por foto do cartão de resposta. */}
+              <Route path="gabarito" element={<Gabarito />} />
               {/* Boletim da semana para o responsável acompanhar. */}
               <Route path="familia" element={<Familia />} />
+              {/* Fila única: cartões vencidos de todos os baralhos. */}
+              <Route path="revisar" element={<Review />} />
               <Route path="brincar" element={<PlayPage />} />
               <Route path="pratica" element={<Pratica />} />
               {/* Abas antigas viram segmentos das páginas que as absorveram. */}

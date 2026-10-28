@@ -6,3 +6,6 @@ dist
 !.dev.vars.example
 .DS_Store
 *.log
+# Scripts temporários deste ambiente (preview local e fixtures de teste)
+preview-serve.mjs
+tmp-*

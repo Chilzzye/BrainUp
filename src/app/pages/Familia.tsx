@@ -6,11 +6,22 @@ import { useWeeklySummary } from '../components/FamilySummary'
 import { Button, Card, Skeleton, Spinner, useToast } from '../components/ui'
 import { api, useApiMutation, useAssignments, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
-import type { Assignment, FamilyStudent, FamilyWeek } from '../../shared/types'
+import { relativeTime } from '../lib/format'
+import type { Assignment, FamilyStudent, FamilyWeek, HouseholdWeek } from '../../shared/types'
 
 const STATUS_LABEL = { pendente: 'Pendente', atrasada: 'Atrasada', concluida: 'Feita' } as const
 
-type Report = { student: FamilyStudent; summary: string; stats: FamilyWeek; tasks: Assignment[] }
+type Report = {
+  student: FamilyStudent
+  summary: string
+  stats: FamilyWeek
+  tasks: Assignment[]
+  /** Última atividade do aluno (null = nunca registrou nada). */
+  lastSeenAt: number | null
+}
+
+/** Mesma régua do painel do professor: 3 dias sem nada registrado. */
+const INACTIVE_MS = 3 * 86_400_000
 
 function statusCounts(tasks: Assignment[]) {
   return {
@@ -234,6 +245,16 @@ function GuardianArea() {
     staleTime: 30_000,
   })
 
+  // Semana da casa: só com dois ou mais alunos conectados faz sentido somar.
+  const household = useQuery({
+    queryKey: ['family-household'],
+    queryFn: () => api<HouseholdWeek>('/family/household'),
+    enabled: items.length >= 2,
+    staleTime: 30_000,
+  })
+  const home = household.data
+  const homeStats = home?.stats ?? null
+
   const link = useApiMutation(
     (code: string) => api<{ ok: boolean; student: FamilyStudent }>('/family/link', { method: 'POST', json: { code } }),
     ['family-students'],
@@ -329,12 +350,62 @@ function GuardianArea() {
         })}
       </div>
 
+      {items.length >= 2 && home && homeStats && (
+        <Card className="mt-5 p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[14px] font-semibold">Semana da casa 🏠</h2>
+            <span className="text-[12px] text-faint">{home.students} alunos conectados</span>
+          </div>
+          <p className="mt-1 text-[12.5px] text-faint">
+            A soma de todo mundo — os dias são contados em conjunto, então o mesmo dia de dois filhos vale um só.
+          </p>
+          <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Dias de estudo', value: String(homeStats.days) },
+              { label: 'Minutos juntos', value: String(homeStats.minutes) },
+              { label: 'Acertos nos desafios', value: `${homeStats.correct}/${homeStats.total}` },
+              { label: 'Listas de leitura', value: String(homeStats.books) },
+            ].map((tile) => (
+              <li key={tile.label} className="rounded-tile bg-surface-2 p-3">
+                <p className="text-[20px] font-bold tabular-nums leading-none">{tile.value}</p>
+                <p className="mt-1.5 text-[12px] text-muted">{tile.label}</p>
+              </li>
+            ))}
+          </ul>
+          <ul className="mt-3 flex flex-col gap-1.5 border-t border-line pt-3">
+            {home.kids.map((kid) => (
+              <li key={kid.sub} className="flex items-center justify-between gap-3 text-[13px]">
+                <span className="min-w-0 truncate font-medium">{kid.name}</span>
+                <span className="shrink-0 tabular-nums text-muted">
+                  {kid.stats.days} dia(s) · {kid.stats.minutes} min · {kid.stats.correct}/{kid.stats.total} acertos
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       {report.isLoading ? (
         <Skeleton className="mt-5 h-[140px] rounded-card" />
       ) : report.error ? (
         <p className="mt-5 rounded-card bg-surface p-5 text-[13.5px] text-danger">{report.error.message}</p>
       ) : (
         <>
+          {report.data &&
+            (report.data.lastSeenAt === null || Date.now() - report.data.lastSeenAt > INACTIVE_MS) && (
+              <div className="mt-5 rounded-tile bg-danger-soft p-3">
+                <p className="text-[12.5px] font-semibold text-danger">
+                  {report.data.lastSeenAt === null
+                    ? 'Ainda não há atividade registrada'
+                    : '⚠️ Sem atividade há mais de 3 dias'}
+                </p>
+                <p className="mt-1 text-[13px] text-muted">
+                  {report.data.lastSeenAt === null
+                    ? `${report.data.student.name} ainda não estudou, respondeu desafio nem jogou por aqui.`
+                    : `Última atividade ${relativeTime(report.data.lastSeenAt)} — vale um toque para retomar a sequência.`}
+                </p>
+              </div>
+            )}
           <Card className="mt-5 p-5">
             <h2 className="text-[14px] font-semibold">Resumo da semana de {report.data?.student.name}</h2>
             <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{report.data?.summary}</p>

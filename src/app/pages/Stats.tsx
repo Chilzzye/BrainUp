@@ -60,6 +60,21 @@ export function StatsPage() {
     .slice(0, 7)
   const activitiesDone = data.activities.challenges + data.activities.extras
 
+  // Semana vs semana: os últimos 7 dias contra os 7 anteriores.
+  const summarize = (week: typeof data.days) => {
+    const dias = week.filter((d) => d.sessions > 0 || d.activityAccuracy !== null).length
+    const minutos = week.reduce((sum, d) => sum + d.minutes, 0)
+    const accs = week.map((d) => d.accuracy ?? d.activityAccuracy).filter((a): a is number => a !== null)
+    return { dias, minutos, acertos: accs.length ? Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) : null }
+  }
+  const prevWeek = summarize(data.days.slice(-14, -7))
+  const lastWeek = summarize(data.days.slice(-7))
+  const weekRows: { label: string; prev: number | null; now: number | null; unit: string }[] = [
+    { label: 'Dias de estudo', prev: prevWeek.dias, now: lastWeek.dias, unit: '' },
+    { label: 'Minutos estudados', prev: prevWeek.minutos, now: lastWeek.minutos, unit: ' min' },
+    { label: 'Acerto médio', prev: prevWeek.acertos, now: lastWeek.acertos, unit: '%' },
+  ]
+
   return (
     <div>
       <h1 className="text-[26px] font-bold tracking-[-0.02em]">Progresso</h1>
@@ -137,6 +152,39 @@ export function StatsPage() {
           </div>
         </Card>
       </div>
+
+      <Card className="mt-3 p-5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[14px] font-semibold">Semana vs semana</h2>
+          <span className="text-[12.5px] text-faint">Últimos 14 dias</span>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          {weekRows.map((row) => {
+            const delta = row.prev === null || row.now === null ? null : row.now - row.prev
+            return (
+              <div key={row.label} className="rounded-tile bg-surface-2 p-3">
+                <p className="text-[11.5px] text-faint">{row.label}</p>
+                <p className="mt-1 text-[20px] font-bold tabular-nums">
+                  {row.now ?? '—'}
+                  {row.now !== null && <span className="text-[11.5px] font-medium text-faint">{row.unit}</span>}
+                </p>
+                <p
+                  className={cx(
+                    'mt-0.5 text-[12px] font-medium',
+                    delta === null || delta === 0 ? 'text-faint' : delta > 0 ? 'text-success' : 'text-danger',
+                  )}
+                >
+                  {delta === null
+                    ? 'Sem dado na semana anterior'
+                    : delta === 0
+                      ? `Igual à semana anterior (${row.prev}${row.unit})`
+                      : `${delta > 0 ? '▲ +' : '▼ '}${delta}${row.unit} vs. semana anterior (${row.prev}${row.unit})`}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+      </Card>
 
       <div className="mt-3 grid gap-3 lg:grid-cols-3">
         {/* Atividades: every challenge AND extra activity, newest first, with its type. */}

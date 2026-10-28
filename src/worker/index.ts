@@ -10,6 +10,7 @@ import { ai } from './routes/ai'
 import { books } from './routes/books'
 import { decks } from './routes/decks'
 import { family } from './routes/family'
+import { gabarito } from './routes/gabarito'
 import { rewards } from './routes/rewards'
 import { study } from './routes/study'
 import { teacher } from './routes/teacher'
@@ -47,6 +48,7 @@ api.route('/rewards', rewards)
 api.route('/study', study)
 api.route('/teacher', teacher)
 api.route('/family', family)
+api.route('/gabarito', gabarito)
 app.route('/api', api)
 
 app.onError((error, c) => {

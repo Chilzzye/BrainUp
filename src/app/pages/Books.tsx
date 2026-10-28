@@ -1,13 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
-import { BookOpen, ExternalLink, RotateCcw } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { BookOpen, Check, ExternalLink, RotateCcw } from 'lucide-react'
 
 import { Button, EmptyState, Skeleton } from '../components/ui'
 import { api, ApiError } from '../lib/api'
-import type { BooksDay } from '../../shared/types'
+import type { BookState, BooksDay } from '../../shared/types'
 
 /** The daily reading list: Open Library picks that rotate every day. */
 export function BooksPage() {
+  const queryClient = useQueryClient()
   const query = useQuery({ queryKey: ['books'], queryFn: () => api<BooksDay>('/books/today'), retry: 1 })
+  // "Li" / "quero ler": vira histórico de leitura e alimenta as listas
+  // que o professor e a família já contam.
+  const mark = useMutation({
+    mutationFn: (input: { key: string; status: BookState | null }) => api<{ ok: boolean }>('/books/state', { method: 'PUT', json: input }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['books'] }),
+  })
   const dayLabel = query.data ? new Date(`${query.data.day}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''
 
   return (
@@ -50,12 +57,15 @@ export function BooksPage() {
             <p className="mt-4 rounded-tile bg-warning-soft px-4 py-2.5 text-[13px] text-warning">A Open Library não respondeu agora — mostrando a última lista salva.</p>
           )}
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {query.data.books.map((book) => (              <a
-                key={book.key}
+            {query.data.books.map((book) => {
+              const state = query.data.states?.[book.key]
+              return (
+              <div key={book.key} className="flex flex-col rounded-tile bg-surface p-4 shadow-card transition-transform duration-200 hover:-translate-y-0.5">
+              <a
                 href={book.url}
                 target="_blank"
                 rel="noreferrer"
-                className="group flex gap-4 rounded-tile bg-surface p-4 shadow-card transition-transform duration-200 hover:-translate-y-0.5"
+                className="group flex gap-4"
               >
                 {book.coverId ? (
                   <img
@@ -82,7 +92,25 @@ export function BooksPage() {
                   </span>
                 </div>
               </a>
-            ))}
+              <div className="mt-3 flex items-center gap-2 border-t border-surface-2 pt-3">
+                <Button
+                  size="sm"
+                  variant={state === 'lido' ? 'primary' : 'secondary'}
+                  onClick={() => mark.mutate({ key: book.key, status: state === 'lido' ? null : 'lido' })}
+                >
+                  <Check /> Li este livro
+                </Button>
+                <Button
+                  size="sm"
+                  variant={state === 'quero' ? 'primary' : 'secondary'}
+                  onClick={() => mark.mutate({ key: book.key, status: state === 'quero' ? null : 'quero' })}
+                >
+                  Quero ler
+                </Button>
+              </div>
+              </div>
+              )
+            })}
           </div>
           {query.data.history.length > 0 && (
             <section className="mt-8">

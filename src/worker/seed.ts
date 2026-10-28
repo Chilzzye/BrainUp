@@ -132,7 +132,12 @@ export async function clearUser(db: D1Database, owner: string) {
   // Library + progress only: profile, goals, purchases and points survive,
   // exactly like the profile does (the global reset and account deletion
   // wipe reward_awards/reward_items too, via USER_TABLES in db.ts).
-  await db.batch(['sessions', 'card_progress', 'cards', 'deck_interests', 'decks', 'activities', 'activity_scores', 'book_picks', 'memory_sets', 'extra_interests', 'memory_topic_sets', 'extra_scores', 'play_logs', 'mock_scores', 'essays', 'assignments', 'assignment_done'].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_sub = ?`).bind(owner)))
+  await db.batch([
+    ...['sessions', 'card_progress', 'cards', 'deck_interests', 'decks', 'activities', 'activity_scores', 'book_picks', 'book_states', 'memory_sets', 'extra_interests', 'memory_topic_sets', 'extra_scores', 'play_logs', 'mock_scores', 'essays', 'assignment_done'].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_sub = ?`).bind(owner)),
+    // A tarefa nasce do professor (teacher_sub): essa tabela não tem
+    // owner_sub, e a coluna inexistente derrubaria o batch inteiro.
+    db.prepare(`DELETE FROM assignments WHERE teacher_sub = ?`).bind(owner),
+  ])
   await db.prepare(`UPDATE users SET seeded_at = NULL WHERE owner_sub = ?`).bind(owner).run()
 }
 

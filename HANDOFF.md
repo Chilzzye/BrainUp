@@ -76,7 +76,114 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
 `src/app/pages/{Familia,Onboarding,Teacher,Tarefas,Books,Simulado}.tsx`,
 `wrangler.jsonc`, `vite.config.ts`, `README.md`.
 
+## Sessão de 28/10 (continuação): backup da conta + relatório mensal
+
+10. **Backup da conta** — `GET /account/export` devolve tudo o que é da conta
+    em JSON (`format: brainup-backup-1`: `USER_TABLES` + `assignments` +
+    `family_links`); `POST /account/import` valida **tudo antes de apagar
+    qualquer linha** (tabelas do formato, colunas via `PRAGMA table_info`,
+    tipos simples, NOT NULL preenchidas), força os donos para a conta atual
+    (`owner_sub`/`teacher_sub`; vínculos de família só se envolvem a conta) e
+    roda DELETE + INSERT **num batch só** — tudo ou nada (teto de 5000
+    statements). Configurações → Dados ganhou "Baixar backup" (.json) e
+    "Importar backup" (arquivo → diálogo de confirmação → recarrega a página
+    para zerar as caches). As fotos dos cartões (R2) não entram no arquivo.
+11. **Relatório mensal da coordenação** — `GET /teacher/report?month=YYYY-MM`
+    (`routes/teacher.ts`) agrega por aluno do mês: dias de estudo (sessões ∪
+    desafios), minutos, desafios/acertos/total, dias com leitura, melhor
+    simulado, tarefas entregues no mês e vencidas sem entrega (prazo < hoje),
+    mais os totais da turma. Mês inválido cai no atual; sem alunos → lista
+    vazia. Em `Teacher.tsx`: card "Relatório mensal para a coordenação" com
+    seletor de mês e "Baixar relatório do mês" → `relatorio-AAAA-MM.csv`
+    (separador `;`, pt-BR, mesmo formato do export da turma).
+
+### Verificação destas duas features (28/10)
+
+- `bun run typecheck` e `bun run build` passando.
+- API local (preview-serve): export → 200 (33 linhas / 32 tabelas), import do
+  arquivo exportado → 200 com dados intactos, payload com formato errado →
+  400, `/teacher/report` para não-professor → 403.
+- Relatório com fixture de aluno (outubro): 4 dias, 120 min, 3 desafios com
+  12/15, 2 listas, melhor simulado 80%, 1 entrega e 1 atrasada — tudo igual o
+  esperado; setembro → zeros; mês inválido → mês atual com 200.
+- Navegador: `/professor` com o card novo e o botão disparando
+  `/teacher/report?month=2026-10` → 200 (CSV baixado); Configurações →
+  "Baixar" dispara `/account/export` → 200; importação testada de ponta a
+  ponta na UI (arquivo → diálogo "Restaurar este backup?" → 200 → reload,
+  baralhos/turma/relatório seguem intactos). Zero erros de console.
+- **Estado local (atenção: o DB do preview é recriado a cada restart do
+  `preview-serve.mjs`)**: a demo de professor (turma + "Ana Teste") que existia
+  hoje some quando o servidor reinicia — inclusive porque o próprio script
+  roda o onboarding de ALUNO na subida. Para rever o relatório mensal: rodar o
+  onboarding de professor (`role:"teacher"`, registry+escola), criar a turma e
+  `bun tmp-report-fixture.mjs seed`. Hoje (após o último restart) a conta está
+  como ALUNA, com a Trilha populada para demonstração.
+
+## Sessão de 28/10 (parte 2): acessibilidade, Trilha e correção por foto
+
+12. **Modo acessibilidade** — seção nova "Acessibilidade" em Configurações:
+    tamanho do texto (Normal / Grande / Muito grande = zoom 1 / 1.1 / 1.2 no
+    `<html>`), "Texto fácil de ler" (fonte OpenDyslexic + espaçamento de
+    letras/palavras/linhas — pacote `@fontsource/opendyslexic` instalado) e
+    "Alto contraste" (tokens de cor reforçados, em claro e no escuro).
+    Colunas novas em `profile` (`text_size`, `easy_read`, `high_contrast` por
+    `ALTER TABLE`), `PUT /me/accessibility`, campos novos em `Me`, aplicação
+    por data-attributes no `<html>` (`useAccessibility` em App.tsx, no mesmo
+    padrão do tema) e as regras no fim de `styles.css`.
+
+13. **Mapa de progresso por tópico (Trilha)** — tabela nova `topic_scores`
+    (dono + matéria + tópico → acertos/total), gravada **por questão** no
+    desafio diário (o prompt passou a pedir `"topic"` copiado dos tópicos do
+    ano — `curriculum.topicsFor`; o cliente manda
+    `items:[{subject,topic,ok}]` no `POST /activities/score`) e **por placar**
+    no simulado focado (`POST /study/mock/score`). `GET /study/progress`
+    monta as matérias do ano com status por tópico — dominado (≥80% com ≥4
+    questões), estudando, novo — e ainda tópicos fora da lista e matérias de
+    outro ano. Página nova `/trilha` ([Trilha.tsx](src/app/pages/Trilha.tsx))
+    com legenda, barra por matéria e lista de tópicos; item "Trilha" na nav
+    (entra no "Mais" no celular) e redirect para o professor.
+
+14. **Correção por foto do gabarito** — `POST /api/gabarito`
+    ([gabarito.ts](src/worker/routes/gabarito.ts)): gabarito em texto
+    ("1A 2C…", "A, C, D" ou "ACBD") + foto como data URL (JPG/PNG/WEBP, até
+    ~6 MB) → valida tudo, chama a IA com `callVision` (novo em `aiClient`:
+    mesmo failover de sempre, mas a Groq troca para o modelo multimodal
+    `qwen3.8-27b`), pede `{"answers":[{"n":1,"mark":"A"}]}` e devolve
+    `{total, hits, results}` questão a questão. Nada é gravado. Página
+    `/gabarito` ([Gabarito.tsx](src/app/pages/Gabarito.tsx)) + atalho "Corrigir
+    por foto" na página Atividades.
+
+### Verificação (parte 2)
+
+- `bun run typecheck` e `bun run build` → exit 0 com as três features.
+- API: `PUT /me/accessibility` 200 e refletido no `/me`; `/study/progress` com
+  os estados corretos (4/5 dominado, 8/10 dominado, 3/5 estudando, resto
+  novo); `/gabarito` 400 sem chave e 400 com imagem inválida.
+- **Fluxo de ponta a ponta com stub de IA local** (tmp-ai-stub.mjs — apagado,
+  e o binding `AI_ENDPOINT`/`AI_API_KEY` foi removido do `preview-serve.mjs`):
+  `/gabarito` → 200 com 3 de 4 (erro proposital na questão 3), stub recebendo
+  a parte `image_url`, e `/activities/today` gerando 8 perguntas com
+  `subject`+`topic` que sobrevivem ao parse. Depois do stub removido,
+  `auth/status` volta a `ai:false` (o provedor real continua inalcançável
+  desta máquina — só o stub validou o caminho).
+- Navegador: atributos no `<html>` (textSize/easyRead/contrast, zoom 1.1,
+  fonte OpenDyslexic), toggle em Configurações gravando PUT 200 e atualizando
+  a tela ao vivo; `/trilha` com 9 matérias, legenda e os 3 estados; `/gabarito`
+  com foto injetada corrigindo na tela (3 de 4, questão 3 "você: B · certo:
+  D"); atalho em Atividades; e o desafio respondido de ponta a ponta — depois
+  das 8 questões o tópico "frações" foi de 8/10 para 11/18, provando que o
+  envio por questão chega ao banco. Zero erros de console.
+
 ## Pendente (importante)
+
+- **Ideias aprovadas e ainda não feitas** (os lotes C/D): desafio do dia com
+  matéria escolhida; baralho da turma (professor publica para os alunos);
+  resumo combinado de todos os filhos no responsável; caderno de erros;
+  prova cronometrada no simulado; chips de conteúdo por matéria + histórico
+  de semanas; print do boletim + PWA; notificação/lembrete (pesquisar
+  serviço antes de integrar).
+- **Nada deste trabalho está commitado**: o último commit é `72b411b` (área
+  da família) e o preview publicado também não tem nada disto.
 
 - **Production nunca implantada**: o site `484019bc-34b4-4cb7-a33d-2e6394062498`
   tem só o preview publicado; o ambiente `production` nunca teve deploy e
@@ -144,6 +251,28 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
   vazia → colar `TEST22` → chip "Aluno Teste" com resumo, números, tarefas e
   botão desconectar; nav própria. Sem erro de console (só o HMR do Vite).
   Dados de teste apagados e conta dev restaurada para `student`.
+- **Conferência visual no preview publicado (28/10, navegador com a sessão
+  real)**: menu "Mais" → **Família** no ar; aba do aluno com resumo, os 5
+  números, tarefas e o card "Conectar um responsável" mostrando `G7FHKW`.
+  Papel trocado para `family` pela rota de onboarding → área do responsável
+  renderizando com a nav própria (Acompanhamento/Ajuda/Configurações), estado
+  vazio e campo de código; código inválido → `POST /family/link` 404 com a
+  mensagem "Código não encontrado. Peça de novo ao aluno." na tela. Papel
+  devolvido para `student` com o payload original capturado antes (`/me`
+  idêntico: interesses, dificuldades, `ef2-8`/`fundamental2`, escola,
+  matrícula, tema, metas) e `family-code` `G7FHKW` intacto; **nenhum**
+  `family_links` criado (o próprio código é rejeitado: "Este código é o seu").
+  Console só com os 404/403 provocados pelo teste.
+  **Efeito colateral do restore**: ele passou por `POST /me/onboarding`, cujo
+  `buildBaseDecks` criou o baralho-base "Língua Portuguesa — 8º ano" (11
+  cartões novos, 0%) — o 5º baralho, que disparou a conquista `decks-5` e
+  **+15 pontos (350 → 365)**. O baralho foi deixado no lugar (apagar é
+  irreversível e ele corresponde ao ano letivo real da conta); a conquista não
+  tem como ser desfeita.
+  **Segue sem teste visual**: o vínculo com sucesso (201 → chip → relatório) —
+  exige duas contas e aqui só há uma sessão autenticada (a tela de login pede
+  credenciais de Google/Apple/GitHub que eu não tenho). Esse caminho continua
+  coberto só pelo teste de API do turno anterior.
 
 ## Dicas do ambiente
 

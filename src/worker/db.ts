@@ -123,6 +123,13 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (owner_sub, day)
   )`,
+  `CREATE TABLE IF NOT EXISTS book_states (
+    owner_sub TEXT NOT NULL,
+    book_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, book_key)
+  )`,
   `CREATE TABLE IF NOT EXISTS book_picks (
     owner_sub TEXT NOT NULL,
     day TEXT NOT NULL,
@@ -249,9 +256,19 @@ const SCHEMA = [
     owner_sub TEXT NOT NULL,
     theme TEXT NOT NULL,
     score INTEGER NOT NULL DEFAULT 0,
+    competences TEXT,
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS essays_owner ON essays(owner_sub, created_at DESC)`,
+  // Anotação particular do professor sobre um aluno (owner_sub = aluno).
+  // Não aparece para o aluno nem para outros professores.
+  `CREATE TABLE IF NOT EXISTS student_notes (
+    teacher_sub TEXT NOT NULL,
+    owner_sub TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (teacher_sub, owner_sub)
+  )`,
   // Tarefas atribuídas pelo professor a uma turma (com prazo opcional).
   `CREATE TABLE IF NOT EXISTS assignments (
     id TEXT PRIMARY KEY,
@@ -268,6 +285,17 @@ const SCHEMA = [
     owner_sub TEXT NOT NULL,
     done_at INTEGER NOT NULL,
     PRIMARY KEY (assignment_id, owner_sub)
+  )`,
+  // Acertos por tópico: somados por questão (desafio) ou por placar
+  // (simulado focado). É a base do mapa de progresso (Trilha).
+  `CREATE TABLE IF NOT EXISTS topic_scores (
+    owner_sub TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    correct INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, subject, topic)
   )`,
 ]
 
@@ -299,6 +327,14 @@ const MIGRATIONS = [
   // Código que o aluno entrega ao responsável (mesma lógica do código de
   // turma do professor): guardado no perfil, gerado sob demanda.
   `ALTER TABLE profile ADD COLUMN family_code TEXT`,
+  // Nota por competência da redação (evolução "minha organização subiu").
+  // Linhas antigas ficam NULL e aparecem só com a nota total.
+  `ALTER TABLE essays ADD COLUMN competences TEXT`,
+  // Acessibilidade (Configurações → Acessibilidade): tamanho do texto,
+  // leitura fácil (fonte dislexia) e alto contraste — preferências da conta.
+  `ALTER TABLE profile ADD COLUMN text_size TEXT NOT NULL DEFAULT 'normal'`,
+  `ALTER TABLE profile ADD COLUMN easy_read INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE profile ADD COLUMN high_contrast INTEGER NOT NULL DEFAULT 0`,
 ]
 
 let ready: Promise<void> | undefined
@@ -335,7 +371,7 @@ export function ensureSchema(db: D1Database): Promise<void> {
 const RESET_MARKER = 'reset_all_accounts_v2'
 /** Subs preservados no reset geral — todo o resto recomeça do zero. */
 const KEEP_SUBS = ['yBnpmEjyFMwLkT-6ghkFA0walwARfNRLf8FYiJDId5Q']
-const USER_TABLES = [
+export const USER_TABLES = [
   'sessions',
   'card_progress',
   'cards',
@@ -351,6 +387,8 @@ const USER_TABLES = [
   'activity_extras',
   'extra_scores',
   'book_picks',
+  'book_states',
+  'student_notes',
   'profile',
   'student_profile',
   'ai_history',
@@ -362,10 +400,14 @@ const USER_TABLES = [
   'classes',
   'mock_scores',
   'essays',
-  'assignments',
   'assignment_done',
+  'topic_scores',
   'users',
 ]
+// Tabelas de usuário SEM coluna owner_sub — ficam fora do USER_TABLES porque
+// `DELETE ... WHERE owner_sub = ?` falharia e derrubaria a exclusão inteira
+// (um batch só: nada seria apagado). São tratadas à parte em cada apagador:
+// o dono da tarefa é teacher_sub; family_links aponta para os dois lados.
 let resetChecked = false
 
 export async function resetAllAccountsOnce(db: D1Database, files?: R2Bucket): Promise<void> {
@@ -383,8 +425,14 @@ export async function resetAllAccountsOnce(db: D1Database, files?: R2Bucket): Pr
   if (files && keys.length > 0) {
     for (let i = 0; i < keys.length; i += 1000) await files.delete(keys.slice(i, i + 1000))
   }
+  const keepTeacherSql =
+    KEEP_SUBS.length > 0 ? ` AND teacher_sub NOT IN (${KEEP_SUBS.map(() => '?').join(',')})` : ''
   await db.batch([
     ...USER_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE 1=1${keepSql}`).bind(...KEEP_SUBS)),
+    // O mesmo, para as duas tabelas sem owner_sub (dono em teacher_sub e
+    // vínculos de família nos dois lados).
+    db.prepare(`DELETE FROM assignments WHERE 1=1${keepTeacherSql}`).bind(...KEEP_SUBS),
+    db.prepare(`DELETE FROM family_links WHERE 1=1`),
     // Vínculos que apontam para turmas que já não existem mais.
     db.prepare(`DELETE FROM class_members WHERE class_id NOT IN (SELECT id FROM classes)`),
   ])
@@ -396,6 +444,28 @@ export async function resetAllAccountsOnce(db: D1Database, files?: R2Bucket): Pr
 // One account's full erase (delete-account): the same tables as the global
 // reset, scoped to its owner, plus its card images in R2. The sign-in identity
 // is untouched — signing in again looks exactly like a brand-new account.
+/** Acertos por tópico: some por questão (desafio diário) ou por placar
+ *  (simulado focado) — a base do mapa de progresso por tópico (Trilha). */
+export async function addTopicScore(
+  db: D1Database,
+  owner: string,
+  subject: string,
+  topic: string,
+  correct: number,
+  total: number,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO topic_scores (owner_sub, subject, topic, correct, total, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(owner_sub, subject, topic) DO UPDATE SET
+         correct = topic_scores.correct + excluded.correct,
+         total = topic_scores.total + excluded.total,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(owner, subject, topic, correct, total, now())
+    .run()
+}
+
 export async function wipeUser(db: D1Database, files: R2Bucket | undefined, owner: string): Promise<void> {
   const images = await db.prepare(`SELECT image_key FROM cards WHERE owner_sub = ? AND image_key IS NOT NULL`).bind(owner).all<{ image_key: string }>()
   const keys = images.results.map((r) => r.image_key)
@@ -404,6 +474,14 @@ export async function wipeUser(db: D1Database, files: R2Bucket | undefined, owne
   }
   // Turmas deste professor somem, e com elas os vínculos dos alunos nelas.
   await db.prepare(`DELETE FROM class_members WHERE class_id IN (SELECT id FROM classes WHERE owner_sub = ?)`).bind(owner).run()
+  // As duas tabelas sem owner_sub: a tarefa nasce do professor (teacher_sub) e
+  // o vínculo de família aponta para aluno E responsável — apaga dos dois lados,
+  // senão o responsável ficaria com um chip de aluno órfão (ou herdaria os
+  // vínculos ao entrar de novo na mesma identidade).
+  await db.batch([
+    db.prepare(`DELETE FROM assignments WHERE teacher_sub = ?`).bind(owner),
+    db.prepare(`DELETE FROM family_links WHERE family_sub = ? OR student_sub = ?`).bind(owner, owner),
+  ])
   await db.batch(USER_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_sub = ?`).bind(owner)))
   console.log(`account: conta apagada (${keys.length} imagens removidas)`)
 }

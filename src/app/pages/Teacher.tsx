@@ -1,9 +1,10 @@
-import { Check, ClipboardCopy, Flame, Plus, Trash2, Users } from 'lucide-react'
-import { useState } from 'react'
+import { Check, ClipboardCopy, Flame, Plus, QrCode as QrIcon, Trash2, Users } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import qrcode from 'qrcode-generator'
 
-import { SCHOOL_YEARS, type ClassStudentSummary, type SchoolYear } from '../../shared/types'
+import { SCHOOL_YEARS, type ClassStudentSummary, type MonthlyReport, type SchoolYear, type TeacherClass } from '../../shared/types'
 import { SCHOOL_OPTIONS } from '../../shared/schools'
-import { Button, ConfirmDialog, Dialog, Field, Select, Spinner, useToast } from '../components/ui'
+import { Button, ConfirmDialog, Dialog, Field, Select, Spinner, Textarea, useToast } from '../components/ui'
 import { cx } from '../lib/cx'
 import { api, useApiMutation, useTeacherAssignments, useTeacherClasses, useTeacherStudent, useTeacherStudents } from '../lib/api'
 
@@ -63,6 +64,8 @@ export function TeacherHome() {
           Carregando a turma…
         </div>
       )}
+
+      {!isLoading && items.length > 0 && <ClassComparison items={items} classes={classes?.items ?? []} />}
 
       {!isLoading && !hasClasses && (
         <div className="mt-6 rounded-card bg-surface p-5 shadow-card">
@@ -137,6 +140,68 @@ export function TeacherHome() {
   )
 }
 
+/** Turmas lado a lado: os mesmos números do topo, separados por turma — só
+ *  aparece quando há mais de uma para comparar. */
+function ClassComparison({ items, classes }: { items: ClassStudentSummary[]; classes: TeacherClass[] }) {
+  const groups = new Map<string, ClassStudentSummary[]>()
+  for (const student of items) {
+    const key = student.className.trim() || 'Sem turma informada'
+    groups.set(key, [...(groups.get(key) ?? []), student])
+  }
+  // Turma criada ainda sem aluno aparece com zeros, para não sumir da comparação.
+  for (const klass of classes) if (!groups.has(klass.className)) groups.set(klass.className, [])
+
+  const rows = [...groups.entries()].map(([name, list]) => ({
+    name,
+    alunos: list.length,
+    ativos: list.filter((s) => s.lastSeenAt && Date.now() - s.lastSeenAt < 86_400_000).length,
+    streak: list.length ? Math.round(list.reduce((sum, s) => sum + s.streak, 0) / list.length) : 0,
+    sessions: list.reduce((sum, s) => sum + s.sessions, 0),
+    late: list.reduce((sum, s) => sum + s.assignments.late, 0),
+    done: list.reduce((sum, s) => sum + s.assignments.done, 0),
+    total: list.reduce((sum, s) => sum + s.assignments.total, 0),
+  }))
+  if (rows.length < 2) return null
+
+  return (
+    <div className="mt-6 rounded-card bg-surface p-4 shadow-card">
+      <div className="flex items-center justify-between">
+        <h2 className="text-[14px] font-semibold">Turmas lado a lado</h2>
+        <span className="text-[12px] text-faint">{rows.length} turmas</span>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[520px] border-collapse text-[13px]">
+          <thead>
+            <tr className="text-left text-[11.5px] uppercase tracking-wide text-faint">
+              <th className="pb-2 font-medium">Turma</th>
+              <th className="pb-2 text-right font-medium">Alunos</th>
+              <th className="pb-2 text-right font-medium">Ativos hoje</th>
+              <th className="pb-2 text-right font-medium">Seq. média</th>
+              <th className="pb-2 text-right font-medium">Sessões</th>
+              <th className="pb-2 text-right font-medium">Tarefas</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.name} className="border-t border-line">
+                <td className="py-2 pr-3 font-medium">{row.name}</td>
+                <td className="py-2 text-right tabular-nums">{row.alunos}</td>
+                <td className="py-2 text-right tabular-nums">{row.ativos}</td>
+                <td className="py-2 text-right tabular-nums">{row.streak} d</td>
+                <td className="py-2 text-right tabular-nums">{row.sessions}</td>
+                <td className="py-2 text-right tabular-nums">
+                  {row.done}/{row.total}
+                  {row.late > 0 && <span className="ml-1 font-semibold text-danger">· {row.late} atrasada{row.late > 1 ? 's' : ''}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 /** Exporta a turma em CSV (abre no Excel/Google Sheets), separador pt-BR. */
 function exportStudentsCsv(items: ClassStudentSummary[]) {
   const header = ['Aluno', 'Turma', 'Sequência (dias)', 'Sessões', 'Último acesso']
@@ -157,6 +222,47 @@ function exportStudentsCsv(items: ClassStudentSummary[]) {
   URL.revokeObjectURL(url)
 }
 
+/** Baixa o relatório mensal (mês a mês) em CSV para a coordenação abrir
+ *  no Excel/Google Sheets — mesmo formato pt-BR do export da turma. */
+function exportMonthlyCsv(report: MonthlyReport) {
+  const header = [
+    'Aluno',
+    'Turma',
+    'Dias de estudo',
+    'Minutos',
+    'Desafios',
+    'Acertos',
+    'Total de questões',
+    '% de acerto',
+    'Dias com leitura',
+    'Melhor simulado',
+    'Tarefas entregues',
+    'Tarefas atrasadas',
+  ]
+  const rows = report.items.map((s) => [
+    s.name,
+    s.className,
+    String(s.days),
+    String(s.minutes),
+    String(s.challenges),
+    String(s.correct),
+    String(s.total),
+    s.total > 0 ? `${Math.round((s.correct / s.total) * 100)}%` : '—',
+    String(s.books),
+    s.mockBest === null ? '—' : `${s.mockBest}%`,
+    String(s.done),
+    String(s.late),
+  ])
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(';')).join('\r\n')
+  const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `relatorio-${report.month}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 /** Alertas da turma, export CSV e painel de tarefas da turma. */
 function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
   const toast = useToast()
@@ -166,6 +272,26 @@ function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
   const [title, setTitle] = useState('')
   const [note, setNote] = useState('')
   const [dueDay, setDueDay] = useState('')
+  // Relatório mensal para a coordenação: mês escolhido + download de CSV.
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [reporting, setReporting] = useState(false)
+
+  async function downloadMonthlyReport() {
+    setReporting(true)
+    try {
+      const report = await api<MonthlyReport>(`/teacher/report?month=${month}`)
+      if (report.items.length === 0) {
+        toast('Nenhum aluno vinculado para este relatório')
+        return
+      }
+      exportMonthlyCsv(report)
+      toast(`Relatório de ${month} baixado`)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Não foi possível gerar o relatório')
+    } finally {
+      setReporting(false)
+    }
+  }
 
   const create = useApiMutation(
     () => api<{ ok: boolean }>('/teacher/assignments', { method: 'POST', json: { classId, title, note, dueDay } }),
@@ -206,6 +332,26 @@ function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
         ) : (
           <p className="mt-3 text-[13px] text-muted">Tudo ativo: ninguém está há mais de 3 dias sem estudar.</p>
         )}
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="text-[13px] font-medium">Relatório mensal para a coordenação</p>
+          <p className="mt-0.5 text-[12.5px] text-muted">
+            Um mês inteiro por aluno: dias de estudo, minutos, acertos, leituras, melhor simulado e tarefas — em CSV, pronto para a reunião.
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <Field label="Mês">
+              <input
+                type="month"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
+                max={new Date().toISOString().slice(0, 7)}
+                className="h-11 w-[170px] rounded-tile border border-line-strong bg-surface px-3 text-[14px] outline-none focus:border-accent"
+              />
+            </Field>
+            <Button variant="secondary" disabled={items.length === 0 || reporting || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)} onClick={downloadMonthlyReport}>
+              {reporting ? 'Gerando…' : 'Baixar relatório do mês'}
+            </Button>
+          </div>
+        </div>
       </div>
 
       <div className="rounded-card bg-surface p-4 shadow-card">
@@ -388,10 +534,59 @@ function StudentDetailDialog({ sub, onClose }: { sub: string | null; onClose: ()
               <span className="text-[12.5px] text-faint">O aluno ainda não informou interesses ou dificuldades.</span>
             )}
           </div>
+
+          <NoteEditor key={sub} sub={sub!} initial={student.note} />
         </div>
       )}
       {!student && !isLoading && <p className="py-4 text-[13.5px] text-muted">Aluno não encontrado.</p>}
     </Dialog>
+  )
+}
+
+/** Anotação particular do professor sobre o aluno: fica com o professor —
+ *  o aluno não vê este campo em lugar nenhum do app. */
+function NoteEditor({ sub, initial }: { sub: string; initial: string }) {
+  const toast = useToast()
+  const [value, setValue] = useState(initial)
+  const [saved, setSaved] = useState(initial)
+  useEffect(() => {
+    setValue(initial)
+    setSaved(initial)
+  }, [sub, initial])
+  const save = useApiMutation(
+    (note: string) => api<{ ok: boolean }>(`/teacher/students/${sub}/note`, { method: 'PUT', json: { note } }),
+    ['teacherStudent', sub],
+    {
+      onSuccess: (_result, note) => {
+        setSaved(note)
+        toast('Observação salva')
+      },
+    },
+  )
+  const dirty = value.trim() !== saved
+  return (
+    <div className="mt-5 border-t border-line pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px] font-medium">Observação particular</p>
+        <span className="text-[11.5px] text-faint">só você vê</span>
+      </div>
+      <Textarea
+        className="mt-2"
+        value={value}
+        maxLength={1000}
+        placeholder="Ex.: combinar com a família sobre as tarefas atrasadas."
+        onChange={(event) => setValue(event.target.value)}
+        aria-label={`Observação sobre o aluno ${sub}`}
+      />
+      <div className="mt-2 flex items-center gap-3">
+        <Button size="sm" variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate(value.trim())}>
+          Salvar
+        </Button>
+        {dirty && <span className="text-[11.5px] text-warning">alteração não salva</span>}
+        {!dirty && saved && <span className="text-[11.5px] text-success">observação salva</span>}
+        {!dirty && !saved && <span className="text-[11.5px] text-faint">nenhuma observação ainda</span>}
+      </div>
+    </div>
   )
 }
 
@@ -406,6 +601,7 @@ export function TeacherClasses() {
   const [className, setClassName] = useState('')
   const [copied, setCopied] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [qrCode, setQrCode] = useState<string | null>(null)
 
   const create = useApiMutation(() => api<{ ok: boolean }>('/teacher/classes', { method: 'POST', json: { school, className } }), ['teacherClasses'], {
     onSuccess: () => {
@@ -515,6 +711,15 @@ export function TeacherClasses() {
                 <div className="flex gap-1.5">
                   <button
                     type="button"
+                    onClick={() => setQrCode(klass.code)}
+                    className="grid size-9 place-items-center rounded-tile border border-line-strong bg-surface text-muted transition-colors hover:border-accent hover:text-accent"
+                    aria-label="Mostrar o QR do código"
+                    title="Mostrar o QR do código"
+                  >
+                    <QrIcon className="size-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => copyCode(klass.code)}
                     className="grid size-9 place-items-center rounded-tile border border-line-strong bg-surface text-muted transition-colors hover:border-accent hover:text-accent"
                     aria-label="Copiar código"
@@ -551,6 +756,63 @@ export function TeacherClasses() {
         description="O vínculo com os alunos é desfeito — os dados de cada aluno continuam intactos com ele."
         confirmLabel="Remover"
       />
+
+      <Dialog open={Boolean(qrCode)} onClose={() => setQrCode(null)} title="QR do código da turma" description="Aponte a câmera do celular: o aluno cai no app com o código já preenchido." width={360}>
+        {qrCode && (
+          <div className="flex flex-col items-center gap-3 py-2 text-center">
+            <div className="rounded-tile border border-line bg-white p-3">
+              <QrCode text={`${window.location.origin}/settings?codigo=${qrCode}`} />
+            </div>
+            <p className="text-[22px] font-bold tracking-[0.22em]">{qrCode}</p>
+            <p className="text-[12.5px] text-muted">Também dá para digitar em Configurações → Sua turma.</p>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`${window.location.origin}/settings?codigo=${qrCode}`)
+                  toast('Link copiado')
+                } catch {
+                  toast('Não consegui copiar o link')
+                }
+              }}
+            >
+              <ClipboardCopy />
+              Copiar link
+            </Button>
+          </div>
+        )}
+      </Dialog>
     </div>
+  )
+}
+
+/** QR do link da turma — módulos desenhados à mão em SVG (sem canvas). */
+function QrCode({ text, size = 168 }: { text: string; size?: number }) {
+  const grid = useMemo(() => {
+    const qr = qrcode(0, 'M')
+    qr.addData(text)
+    qr.make()
+    const count = qr.getModuleCount()
+    const dark: string[] = []
+    for (let row = 0; row < count; row++) {
+      for (let col = 0; col < count; col++) if (qr.isDark(row, col)) dark.push(`${col},${row}`)
+    }
+    return { count, dark }
+  }, [text])
+  return (
+    <svg
+      viewBox={`0 0 ${grid.count} ${grid.count}`}
+      width={size}
+      height={size}
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label="QR com o link da turma"
+    >
+      <rect width={grid.count} height={grid.count} fill="#ffffff" />
+      {grid.dark.map((key) => {
+        const [x, y] = key.split(',')
+        return <rect key={key} x={Number(x)} y={Number(y)} width={1} height={1} fill="#0b1220" />
+      })}
+    </svg>
   )
 }

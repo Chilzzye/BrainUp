@@ -40,6 +40,9 @@ export type SchoolYear = (typeof SCHOOL_YEARS)[number]['id']
 /** Light or dark interface mode, saved per account. */
 export type Appearance = 'light' | 'dark'
 
+/** Tamanho do texto da interface (acessibilidade). */
+export type TextSize = 'normal' | 'large' | 'xlarge'
+
 /** Subjects covered in Brazilian public schools (BNCC / BNCC-base). */
 export const SUBJECTS = [
   'Língua Portuguesa',
@@ -178,6 +181,10 @@ export interface Me {
   appearance: Appearance
   /** Fewer animations and movements (less stimulation), set by the monitor. */
   calm: boolean
+  /** Acessibilidade: tamanho do texto, leitura fácil e alto contraste. */
+  textSize: TextSize
+  easyRead: boolean
+  highContrast: boolean
   schoolLevel: SchoolLevel | null
   schoolYear: SchoolYear | null
   difficulties: string[]
@@ -214,6 +221,47 @@ export interface ClassStudentSummary {
   assignments: { done: number; total: number; late: number }
 }
 
+/** Uma linha do relatório mensal: o mês inteiro de um aluno, agregado. */
+export interface MonthlyReportItem {
+  sub: string
+  name: string
+  className: string
+  /** Dias com estudo registrado no mês (sessão ou desafio). */
+  days: number
+  minutes: number
+  /** Desafios diários feitos, acertos e total de questões. */
+  challenges: number
+  correct: number
+  total: number
+  /** Dias com lista de livros no mês. */
+  books: number
+  /** Melhor simulado do mês em % (null = nenhum). */
+  mockBest: number | null
+  /** Tarefas entregues no mês e vencidas sem entrega. */
+  done: number
+  late: number
+}
+
+export interface MonthlyReportTotals {
+  students: number
+  days: number
+  minutes: number
+  challenges: number
+  correct: number
+  total: number
+  books: number
+  mockBest: number | null
+  done: number
+  late: number
+}
+
+/** Relatório mensal da turma para a coordenação (um mês por vez). */
+export interface MonthlyReport {
+  month: string
+  items: MonthlyReportItem[]
+  totals: MonthlyReportTotals
+}
+
 /** Detalhe de um aluno: progresso + perfil de estudo — nunca o perfil inteiro
  *  (sem e-mail, matrícula, chat, pontos ou configurações do aluno). */
 export interface ClassStudentDetail {
@@ -238,6 +286,8 @@ export interface ClassStudentDetail {
   mock: { best: number; last: number; attempts: number } | null
   /** Tarefas da turma deste aluno, uma a uma. */
   assignments: { done: number; total: number; late: number; list: { id: string; title: string; dueDay: string | null; status: AssignmentStatus }[] }
+  /** Anotação particular do professor sobre este aluno (só ele vê). */
+  note: string
 }
 
 export interface Stats {
@@ -250,7 +300,7 @@ export interface Stats {
   /** Daily challenges answered: how many days, and total hits. Extras are
    *  counted separately (one best result per day and kind). */
   activities: { challenges: number; correct: number; total: number; extras: number }
-  days: { date: string; sessions: number; accuracy: number | null; activityAccuracy: number | null }[]
+  days: { date: string; sessions: number; minutes: number; accuracy: number | null; activityAccuracy: number | null }[]
   recent: Session[]
   decks: { id: string; title: string; hue: number; mastery: number; cardCount: number }[]
   /** Daily challenges answered, newest first, with the subjects practised. */
@@ -274,14 +324,51 @@ export interface SessionResult {
   correct: boolean
 }
 
+/** Um cartão da fila única de revisão (vencidos de todos os baralhos). */
+export interface ReviewCard {
+  id: string
+  deckId: string
+  deckTitle: string
+  hue: number
+  term: string
+  definition: string
+  hasImage: boolean
+  /** Próxima revisão programada (ms) — null = cartão novo, nunca visto. */
+  due: number | null
+}
+
 /** One question of the daily Duolingo-style challenge (AI-generated). */
 export interface ActivityQuestion {
   kind: 'mc' | 'tf' | 'fill'
   subject: string | null
+  /** Tópico do ano (curriculum), quando a IA consegue apontar — base da Trilha. */
+  topic?: string | null
   prompt: string
   options: string[]
   answer: number
   explanation: string | null
+}
+
+/** Um tópico do mapa de progresso: acertos somados em todas as fontes. */
+export interface TopicProgress {
+  topic: string
+  correct: number
+  total: number
+  /** dominado = ≥80% com pelo menos 4 questões; estudando = algum dado. */
+  status: 'novo' | 'estudando' | 'dominado'
+}
+
+export interface SubjectProgress {
+  subject: string
+  correct: number
+  total: number
+  topics: TopicProgress[]
+}
+
+/** Mapa de progresso por tópico (aba Trilha), matéria por matéria. */
+export interface StudyProgress {
+  year: SchoolYear | null
+  subjects: SubjectProgress[]
 }
 
 /** Today's challenge and the student's best result so far. */
@@ -289,6 +376,8 @@ export interface ActivityDay {
   day: string
   questions: ActivityQuestion[]
   score: { correct: number; total: number } | null
+  /** Foco confirmado pelo servidor (matéria escolhida pelo aluno, se houver). */
+  focus: { subject: string | null }
 }
 
 /** Extra activities in the Atividades tab: three tap-based formats,
@@ -405,12 +494,44 @@ export interface FamilyWeek {
   mastered: number
 }
 
+/** Semana da casa: todos os alunos conectados ao responsável somados.
+ *  `stats.days` é a união dos dias de cada um — dois filhos no mesmo dia
+ *  contam um dia só. */
+export interface HouseholdWeek {
+  students: number
+  /** null quando ainda não há aluno conectado. */
+  stats: FamilyWeek | null
+  /** A semana de cada aluno, para mostrar quem contribuiu com o quê. */
+  kids: { sub: string; name: string; stats: FamilyWeek }[]
+}
+
 /** Aluno conectado a uma conta de responsável (área /família), pelo código
  *  que o próprio aluno gerou. */
 export interface FamilyStudent {
   sub: string
   name: string
   linkedAt: number
+}
+
+/** Números que fazem uma meta se checar sozinha (GET /study/goals/status).
+ *  A sequência já vem em `Me.streak`; daqui vêm domínio, tempo de hoje e o
+ *  que cada baralho rendeu, para a meta casa ser avaliada com dado real. */
+export interface GoalStatus {
+  /** Sessões já feitas no modo Aprender ("Terminar uma sessão no modo Aprender"). */
+  learnSessions: number
+  /** Cartões dominados no total (domínio ≥ 80%). */
+  mastered: number
+  /** Minutos estudados hoje (todos os baralhos). */
+  minutesToday: number
+  decks: {
+    id: string
+    title: string
+    interest: string | null
+    mastered: number
+    minutesToday: number
+    /** Dias com sessão neste baralho (últimos 30) — a sequência da meta. */
+    days: string[]
+  }[]
 }
 
 /** Essay correction by the AI: the five ENEM competencies, 0–200 each. */
@@ -426,6 +547,8 @@ export interface EssayRecord {
   theme: string
   score: number
   createdAt: number
+  /** Nota de cada competência quando guardada (redações antigas: ausente). */
+  competences?: { name: string; score: number }[]
 }
 
 /** Onde uma tarefa está para um aluno: pendente, prazo vencido ou feita. */
@@ -517,10 +640,14 @@ export interface BookPick {
   interest: string | null
 }
 
+export type BookState = 'lido' | 'quero'
+
 export interface BooksDay {
   day: string
   books: BookPick[]
   stale: boolean
   /** Listas dos dias anteriores (mais recente primeiro) — consulta da família. */
   history: { day: string; books: BookPick[] }[]
+  /** O que o aluno já marcou (chave do livro → "li" / "quero ler"). */
+  states: Record<string, BookState>
 }

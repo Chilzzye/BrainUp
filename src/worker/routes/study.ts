@@ -2,12 +2,13 @@ import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
 import { AI_NOT_CONFIGURED, callModel, hasAi } from '../aiClient'
-import { id, now, streakWithShield } from '../db'
+import { addTopicScore, id, now, streakWithShield } from '../db'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
+import { topicsFor } from '../curriculum'
 import { parseQuestions } from './activities'
 import { providerMessage } from './ai'
-import { assignmentStatus, SUBJECTS, type Assignment, type EssayFeedback, type FamilyWeek, type MissionsDay, type MockAttempt, type RankingBoard } from '../../shared/types'
+import { assignmentStatus, SUBJECTS, subjectsForYear, type Assignment, type EssayFeedback, type FamilyWeek, type GoalStatus, type MissionsDay, type MockAttempt, type RankingBoard, type SchoolYear, type StudyProgress, type SubjectProgress, type TopicProgress } from '../../shared/types'
 
 export const study = new Hono<AppContext>()
 
@@ -63,6 +64,42 @@ async function missionState(db: D1Database, owner: string): Promise<MissionsDay>
 
 /** Today's missions (daily + weekly), with progress and claim state. */
 study.get('/missions', async (c) => privateJson(c, await missionState(c.get('db'), c.get('user').sub)))
+
+/** Fila única de revisão: cartões vencidos de TODOS os baralhos, do mais
+ *  atrasado para o menos — os nunca vistos vêm no fim. É o aluno que não
+ *  precisa escolher baralho. */
+study.get('/review', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const requested = Number(c.req.query('limit') ?? 30)
+  const limit = Number.isFinite(requested) ? Math.min(60, Math.max(5, Math.round(requested))) : 30
+  const rows = await db
+    .prepare(
+      `SELECT c.id, c.deck_id, c.term, c.definition, c.image_key,
+              d.title AS deck_title, d.hue AS hue, p.next_due AS due
+         FROM cards c
+         JOIN decks d ON d.id = c.deck_id
+         LEFT JOIN card_progress p ON p.card_id = c.id AND p.owner_sub = c.owner_sub
+        WHERE c.owner_sub = ?
+          AND (p.card_id IS NULL OR p.next_due IS NULL OR p.next_due <= ?)
+        ORDER BY CASE WHEN p.next_due IS NULL THEN 1 ELSE 0 END, p.next_due ASC, c.created_at ASC
+        LIMIT ?`,
+    )
+    .bind(owner, now(), limit)
+    .all<{ id: string; deck_id: string; term: string; definition: string; image_key: string | null; deck_title: string; hue: number; due: number | null }>()
+  return privateJson(c, {
+    items: rows.results.map((r) => ({
+      id: r.id,
+      deckId: r.deck_id,
+      deckTitle: r.deck_title,
+      hue: Number(r.hue ?? 250),
+      term: r.term,
+      definition: r.definition,
+      hasImage: Boolean(r.image_key),
+      due: r.due === null ? null : Number(r.due),
+    })),
+  })
+})
 
 /** Claim a finished mission's points exactly once (server rechecks progress). */
 study.post('/missions/claim', async (c) => {
@@ -201,6 +238,8 @@ study.post('/mock/score', async (c) => {
     .prepare(`INSERT INTO mock_scores (id, owner_sub, day, correct, total, subject, topic, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(id(), owner, dayKey(), correct, total, subject, topic, now())
     .run()
+  // O foco vira progresso por tópico na Trilha (assunto + conteúdo).
+  if (subject) await addTopicScore(db, owner, subject, topic ?? 'geral', correct, total)
   return privateJson(c, { ok: true }, 201)
 })
 
@@ -276,18 +315,77 @@ study.post('/essay', async (c) => {
       ? raw.improvement.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())).map((t) => t.trim().slice(0, 200)).slice(0, 5)
       : [],
   }
-  await db.prepare(`INSERT INTO essays (id, owner_sub, theme, score, created_at) VALUES (?, ?, ?, ?, ?)`).bind(id(), owner, theme || 'Tema livre', feedback.total, now()).run()
+  await db
+    .prepare(`INSERT INTO essays (id, owner_sub, theme, score, competences, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id(), owner, theme || 'Tema livre', feedback.total, JSON.stringify(feedback.competences.map(({ name, score }) => ({ name, score }))), now())
+    .run()
   return privateJson(c, { feedback })
 })
 
-/** Past corrections, newest first (theme + total score only). */
+/** Past corrections, newest first (theme + total score + per competence). */
 study.get('/essay/history', async (c) => {
   const rows = await c
     .get('db')
-    .prepare(`SELECT id, theme, score, created_at FROM essays WHERE owner_sub = ? ORDER BY created_at DESC LIMIT 10`)
+    .prepare(`SELECT id, theme, score, competences, created_at FROM essays WHERE owner_sub = ? ORDER BY created_at DESC LIMIT 10`)
     .bind(c.get('user').sub)
-    .all<{ id: string; theme: string; score: number; created_at: number }>()
-  return privateJson(c, { items: rows.results.map((r) => ({ id: r.id, theme: r.theme, score: Number(r.score), createdAt: Number(r.created_at) })) })
+    .all<{ id: string; theme: string; score: number; competences: string | null; created_at: number }>()
+  return privateJson(c, {
+    items: rows.results.map((r) => {
+      let competences: { name: string; score: number }[] | undefined
+      if (r.competences) {
+        try {
+          const parsed = JSON.parse(r.competences) as unknown
+          if (Array.isArray(parsed)) competences = parsed.filter((e): e is { name: string; score: number } => Boolean(e) && typeof (e as { name?: unknown }).name === 'string' && typeof (e as { score?: unknown }).score === 'number')
+        } catch {
+          competences = undefined
+        }
+      }
+      return { id: r.id, theme: r.theme, score: Number(r.score), createdAt: Number(r.created_at), ...(competences ? { competences } : {}) }
+    }),
+  })
+})
+
+/* ------------------------------- Metas ---------------------------------- */
+
+/** Números que fazem uma meta se checar sozinha: sequência (já vem no /me),
+ *  domínio, minutos de hoje e o que cada baralho rendeu — o aluno não marca
+ *  nada à mão. */
+study.get('/goals/status', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const since = now() - 30 * 86_400_000
+  // Meia-noite em UTC — o mesmo corte do resto dos agregados por dia.
+  const startOfToday = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate())
+  const [deckRows, interestRows, masteredRows, todayRows, learnRows, dayRows] = await db.batch([
+    db.prepare(`SELECT id, title FROM decks WHERE owner_sub = ?`).bind(owner),
+    db.prepare(`SELECT deck_id, interest FROM deck_interests WHERE owner_sub = ?`).bind(owner),
+    db.prepare(`SELECT deck_id, COUNT(*) AS n FROM card_progress WHERE owner_sub = ? AND mastery >= 80 GROUP BY deck_id`).bind(owner),
+    db.prepare(`SELECT deck_id, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub = ? AND created_at >= ? GROUP BY deck_id`).bind(owner, startOfToday),
+    db.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE owner_sub = ? AND mode = 'learn'`).bind(owner),
+    db.prepare(`SELECT DISTINCT deck_id, date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub = ? AND created_at >= ?`).bind(owner, since),
+  ])
+  const interestByDeck = new Map((interestRows.results as { deck_id: string; interest: string }[]).map((r) => [r.deck_id, r.interest]))
+  const masteredByDeck = new Map((masteredRows.results as { deck_id: string; n: number }[]).map((r) => [r.deck_id, Number(r.n)]))
+  const todayByDeck = new Map((todayRows.results as { deck_id: string; ms: number }[]).map((r) => [r.deck_id, Number(r.ms)]))
+  const daysByDeck = new Map<string, string[]>()
+  for (const row of dayRows.results as { deck_id: string; day: string }[]) {
+    if (!daysByDeck.has(row.deck_id)) daysByDeck.set(row.deck_id, [])
+    daysByDeck.get(row.deck_id)!.push(row.day)
+  }
+  const decks = (deckRows.results as { id: string; title: string }[]).map((deck) => ({
+    id: deck.id,
+    title: deck.title,
+    interest: interestByDeck.get(deck.id) ?? null,
+    mastered: masteredByDeck.get(deck.id) ?? 0,
+    minutesToday: Math.round((todayByDeck.get(deck.id) ?? 0) / 60_000),
+    days: daysByDeck.get(deck.id) ?? [],
+  }))
+  return privateJson(c, {
+    learnSessions: Number((learnRows.results[0] as { n: number } | undefined)?.n ?? 0),
+    mastered: (masteredRows.results as { n: number }[]).reduce((sum, r) => sum + Number(r.n), 0),
+    minutesToday: Math.round((todayRows.results as { ms: number }[]).reduce((sum, r) => sum + Number(r.ms), 0) / 60_000),
+    decks,
+  } satisfies GoalStatus)
 })
 
 /* --------------------------------- Ranking --------------------------------- */
@@ -433,7 +531,7 @@ const WEEKLY_SYSTEM = [
 
 /** Números dos últimos 7 dias + texto corrido já montado (sem IA).
  *  É o que o GET devolve na leitura; o POST usa os mesmos fatos por cima. */
-export async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: string; template: string; stats: FamilyWeek }> {
+export async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: string; template: string; stats: FamilyWeek; days: string[] }> {
   const since = now() - 7 * 86_400_000
   const sinceDay = new Date(since).toISOString().slice(0, 10)
   const [sessions, challenges, mastered, days, books] = await db.batch([
@@ -447,7 +545,8 @@ export async function weeklyDigest(db: D1Database, owner: string): Promise<{ fac
     db.prepare(`SELECT COUNT(*) AS n FROM book_picks WHERE owner_sub = ? AND day >= ?`).bind(owner, sinceDay),
   ])
   const minutes = Math.round(Number((sessions.results[0] as { ms: number }).ms) / 60_000)
-  const weekDays = (days.results as { day: string }[]).length
+  const dayList = (days.results as { day: string }[]).map((r) => r.day)
+  const weekDays = dayList.length
   const challengeRow = (challenges.results[0] as { n: number; c: number; t: number }) ?? { n: 0, c: 0, t: 0 }
   const masteredCount = Number((mastered.results[0] as { n: number }).n)
   const bookDays = Number((books.results[0] as { n: number } | undefined)?.n ?? 0)
@@ -467,7 +566,7 @@ export async function weeklyDigest(db: D1Database, owner: string): Promise<{ fac
     books: bookDays,
     mastered: masteredCount,
   }
-  return { facts, template, stats }
+  return { facts, template, stats, days: dayList }
 }
 
 /** Resumo da semana já pronto na abertura — a família consulta sem clicar. */
@@ -492,4 +591,64 @@ study.post('/weekly', async (c) => {
   )
   const reply = result.ok ? result.data?.choices?.[0]?.message?.content?.trim() : null
   return privateJson(c, { summary: reply || template, generated: Boolean(reply), stats })
+})
+
+/* ------------------------ Mapa de progresso (Trilha) ------------------------ */
+
+/** Matérias do ano, cada tópico com seus acertos e um estado legível:
+ *  dominado (≥80% com ≥4 questões), estudando ou novo. O dado vem de
+ *  topic_scores — gravado por questão no desafio e por placar no simulado. */
+study.get('/progress', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const yearRow = await db.prepare(`SELECT schoolYear FROM profile WHERE owner_sub = ?`).bind(owner).first<{ schoolYear: string | null }>()
+  const year = (yearRow?.schoolYear ?? null) as SchoolYear | null
+  const rows = await db
+    .prepare(`SELECT subject, topic, correct, total FROM topic_scores WHERE owner_sub = ?`)
+    .bind(owner)
+    .all<{ subject: string; topic: string; correct: number; total: number }>()
+
+  const bySubject = new Map<string, { topic: string; correct: number; total: number }[]>()
+  for (const row of rows.results) {
+    const list = bySubject.get(row.subject) ?? []
+    list.push({ topic: row.topic, correct: Number(row.correct), total: Number(row.total) })
+    bySubject.set(row.subject, list)
+  }
+  const statusOf = (correct: number, total: number): TopicProgress['status'] =>
+    total === 0 ? 'novo' : correct / total >= 0.8 && total >= 4 ? 'dominado' : 'estudando'
+
+  const list = subjectsForYear(year)
+  const subjects: SubjectProgress[] = []
+  for (const subject of list) {
+    const scored = bySubject.get(subject) ?? []
+    bySubject.delete(subject)
+    const curriculumTopics = topicsFor(year ?? '', subject)
+    const topics: TopicProgress[] = curriculumTopics.map((topic) => {
+      const hit = scored.find((row) => row.topic === topic)
+      const correct = hit?.correct ?? 0
+      const total = hit?.total ?? 0
+      return { topic, correct, total, status: statusOf(correct, total) }
+    })
+    // Tópicos gravados fora da lista do ano (livre do simulado ou "geral").
+    for (const row of scored) {
+      if (!curriculumTopics.includes(row.topic)) {
+        topics.push({ topic: row.topic, correct: row.correct, total: row.total, status: statusOf(row.correct, row.total) })
+      }
+    }
+    const correct = topics.reduce((sum, topic) => sum + topic.correct, 0)
+    const total = topics.reduce((sum, topic) => sum + topic.total, 0)
+    subjects.push({ subject, correct, total, topics })
+  }
+  // Matéria que saiu do ano (o aluno trocou de ano): mantém o histórico.
+  for (const [subject, scored] of bySubject) {
+    const correct = scored.reduce((sum, row) => sum + row.correct, 0)
+    const total = scored.reduce((sum, row) => sum + row.total, 0)
+    subjects.push({
+      subject,
+      correct,
+      total,
+      topics: scored.map((row) => ({ topic: row.topic, correct: row.correct, total: row.total, status: statusOf(row.correct, row.total) })),
+    })
+  }
+  return privateJson(c, { year, subjects } satisfies StudyProgress)
 })

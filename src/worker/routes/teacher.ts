@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { id, now, streakWithShield } from '../db'
 import type { AppContext } from '../env'
-import { assignmentStatus, SCHOOL_YEARS, type Assignment, type AssignmentStatus, type ClassStudentDetail, type ClassStudentSummary, type SchoolYear, type TeacherClass } from '../../shared/types'
+import { assignmentStatus, SCHOOL_YEARS, type Assignment, type AssignmentStatus, type ClassStudentDetail, type ClassStudentSummary, type MonthlyReport, type MonthlyReportItem, type MonthlyReportTotals, type SchoolYear, type TeacherClass } from '../../shared/types'
 
 export const teacher = new Hono<AppContext>()
 
@@ -332,6 +332,153 @@ teacher.get('/students', async (c) => {
   return privateJson(c, { items })
 })
 
+// --- Relatório mensal da turma: um mês por vez, para a coordenação. ---
+
+/** Relatório de um mês (YYYY-MM): por aluno e no total da turma — dias de
+ *  estudo, minutos, desafios, leituras, melhor simulado e tarefas. Tudo
+ *  agregado das tabelas que já existem, sem gravar nada novo. */
+teacher.get('/report', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const query = (c.req.query('month') ?? '').trim()
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(query) ? query : new Date().toISOString().slice(0, 7)
+  const start = `${month}-01`
+  const [year, monthNum] = month.split('-').map(Number)
+  const end = monthNum === 12 ? `${year + 1}-01-01` : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`
+  const startMs = Date.parse(`${start}T00:00:00Z`)
+  const endMs = Date.parse(`${end}T00:00:00Z`)
+
+  const { subs, classOf } = await linkedStudents(db, owner)
+  const emptyTotals: MonthlyReportTotals = {
+    students: 0,
+    days: 0,
+    minutes: 0,
+    challenges: 0,
+    correct: 0,
+    total: 0,
+    books: 0,
+    mockBest: null,
+    done: 0,
+    late: 0,
+  }
+  if (subs.length === 0) return privateJson(c, { month, items: [] as MonthlyReportItem[], totals: emptyTotals } satisfies MonthlyReport)
+
+  const ph = placeholders(subs.length)
+  const classIds = [...new Set([...classOf.values()].map((k) => k.id))]
+  const [names, dayRows, minuteRows, challengeRows, bookRows, mockRows, dueRows, doneRows] = await db.batch([
+    db.prepare(`SELECT owner_sub, display_name FROM users WHERE owner_sub IN (${ph})`).bind(...subs),
+    db
+      .prepare(
+        `SELECT owner_sub, COUNT(DISTINCT day) AS n FROM (
+           SELECT owner_sub, date(created_at / 1000, 'unixepoch') AS day FROM sessions
+             WHERE owner_sub IN (${ph}) AND created_at >= ? AND created_at < ?
+           UNION ALL
+           SELECT owner_sub, day FROM activity_scores
+             WHERE owner_sub IN (${ph}) AND day >= ? AND day < ?
+         ) GROUP BY owner_sub`,
+      )
+      .bind(...subs, startMs, endMs, ...subs, start, end),
+    db
+      .prepare(`SELECT owner_sub, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub IN (${ph}) AND created_at >= ? AND created_at < ? GROUP BY owner_sub`)
+      .bind(...subs, startMs, endMs),
+    db
+      .prepare(
+        `SELECT owner_sub, COUNT(*) AS n, COALESCE(SUM(correct), 0) AS c, COALESCE(SUM(total), 0) AS t
+         FROM activity_scores WHERE owner_sub IN (${ph}) AND day >= ? AND day < ? GROUP BY owner_sub`,
+      )
+      .bind(...subs, start, end),
+    db.prepare(`SELECT owner_sub, COUNT(*) AS n FROM book_picks WHERE owner_sub IN (${ph}) AND day >= ? AND day < ? GROUP BY owner_sub`).bind(...subs, start, end),
+    db.prepare(`SELECT owner_sub, correct, total FROM mock_scores WHERE owner_sub IN (${ph}) AND day >= ? AND day < ?`).bind(...subs, start, end),
+    classIds.length > 0
+      ? db.prepare(`SELECT id, class_id, due_day FROM assignments WHERE class_id IN (${placeholders(classIds.length)}) AND due_day >= ? AND due_day < ?`).bind(...classIds, start, end)
+      : db.prepare(`SELECT id, class_id, due_day FROM assignments WHERE 1 = 0`),
+    classIds.length > 0
+      ? db
+          .prepare(
+            `SELECT d.owner_sub, COUNT(*) AS n FROM assignment_done d JOIN assignments a ON a.id = d.assignment_id
+             WHERE a.class_id IN (${placeholders(classIds.length)}) AND d.owner_sub IN (${ph}) AND d.done_at >= ? AND d.done_at < ? GROUP BY d.owner_sub`,
+          )
+          .bind(...classIds, ...subs, startMs, endMs)
+      : db.prepare(`SELECT owner_sub, COUNT(*) AS n FROM assignment_done WHERE 1 = 0`),
+  ])
+
+  const bySub = new Map<string, MonthlyReportItem>()
+  for (const sub of subs) {
+    bySub.set(sub, {
+      sub,
+      name: 'Aluno',
+      className: classOf.get(sub)?.name ?? '',
+      days: 0,
+      minutes: 0,
+      challenges: 0,
+      correct: 0,
+      total: 0,
+      books: 0,
+      mockBest: null,
+      done: 0,
+      late: 0,
+    })
+  }
+  for (const row of names.results as { owner_sub: string; display_name: string | null }[]) {
+    const item = bySub.get(row.owner_sub)
+    if (item && row.display_name?.trim()) item.name = row.display_name.trim()
+  }
+  const apply = (rows: unknown[], key: (row: Record<string, unknown>) => string, fn: (item: MonthlyReportItem, row: Record<string, unknown>) => void) => {
+    for (const raw of rows) {
+      const row = raw as Record<string, unknown>
+      const item = bySub.get(key(row))
+      if (item) fn(item, row)
+    }
+  }
+  apply(dayRows.results, (r) => String(r.owner_sub), (i, r) => (i.days = Number(r.n)))
+  apply(minuteRows.results, (r) => String(r.owner_sub), (i, r) => (i.minutes = Math.round(Number(r.ms) / 60_000)))
+  apply(challengeRows.results, (r) => String(r.owner_sub), (i, r) => {
+    i.challenges = Number(r.n)
+    i.correct = Number(r.c)
+    i.total = Number(r.t)
+  })
+  apply(bookRows.results, (r) => String(r.owner_sub), (i, r) => (i.books = Number(r.n)))
+  apply(mockRows.results, (r) => String(r.owner_sub), (i, r) => {
+    const total = Number(r.total)
+    const pct = total > 0 ? Math.round((Number(r.correct) / total) * 100) : 0
+    i.mockBest = i.mockBest === null ? pct : Math.max(i.mockBest, pct)
+  })
+  apply(doneRows.results, (r) => String(r.owner_sub), (i, r) => (i.done = Number(r.n)))
+
+  // Atrasadas: com prazo vencido (antes de hoje) e não marcadas como feitas —
+  // só de turmas do professor e só de quem é da turma daquele aluno.
+  const today = todayKey()
+  const dueList = dueRows.results as { id: string; class_id: string; due_day: string }[]
+  const donePairs = new Set(
+    (await db
+      .prepare(`SELECT d.assignment_id, d.owner_sub FROM assignment_done d WHERE d.assignment_id IN (${placeholders(Math.max(dueList.length, 1))})`)
+      .bind(...(dueList.length > 0 ? dueList.map((d) => d.id) : ['__none__']))
+      .all<{ assignment_id: string; owner_sub: string }>()).results.map((r) => `${r.owner_sub}:${r.assignment_id}`),
+  )
+  for (const task of dueList) {
+    if (task.due_day >= today) continue // ainda não venceu
+    for (const [sub, item] of bySub) {
+      if (classOf.get(sub)?.id !== task.class_id) continue
+      if (!donePairs.has(`${sub}:${task.id}`)) item.late += 1
+    }
+  }
+
+  const items = [...bySub.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  const totals: MonthlyReportTotals = { students: items.length, days: 0, minutes: 0, challenges: 0, correct: 0, total: 0, books: 0, mockBest: null, done: 0, late: 0 }
+  for (const item of items) {
+    totals.days += item.days
+    totals.minutes += item.minutes
+    totals.challenges += item.challenges
+    totals.correct += item.correct
+    totals.total += item.total
+    totals.books += item.books
+    totals.done += item.done
+    totals.late += item.late
+    if (item.mockBest !== null) totals.mockBest = totals.mockBest === null ? item.mockBest : Math.max(totals.mockBest, item.mockBest)
+  }
+  return privateJson(c, { month, items, totals } satisfies MonthlyReport)
+})
+
 // --- Tarefas: o professor atribui uma atividade a uma turma (com prazo). ---
 
 teacher.get('/assignments', async (c) => {
@@ -408,7 +555,7 @@ teacher.get('/students/:sub', async (c) => {
   const { subs, classOf } = await linkedStudents(db, owner)
   if (!subs.includes(sub)) return c.json({ error: 'not_found', message: 'Aluno não vinculado à sua turma.' }, 404)
 
-  const [userRow, profileRow, interestRows, difficultyRows, totals, mastered, cards, challenges, extras, goals, dayRows, seenRows] = await db.batch([
+  const [userRow, profileRow, interestRows, difficultyRows, totals, mastered, cards, challenges, extras, goals, dayRows, seenRows, noteRow] = await db.batch([
     db.prepare(`SELECT display_name FROM users WHERE owner_sub = ?`).bind(sub),
     db.prepare(`SELECT schoolYear FROM profile WHERE owner_sub = ?`).bind(sub),
     db.prepare(`SELECT interest FROM interests WHERE owner_sub = ? ORDER BY created_at`).bind(sub),
@@ -421,6 +568,7 @@ teacher.get('/students/:sub', async (c) => {
     db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN completed THEN 1 ELSE 0 END), 0) AS done FROM goals WHERE owner_sub = ?`).bind(sub),
     activityDayRows(db, [sub]),
     lastSeenRows(db, [sub]),
+    db.prepare(`SELECT note FROM student_notes WHERE teacher_sub = ? AND owner_sub = ?`).bind(owner, sub),
   ])
 
   const track = (await followUp(db, new Map([[sub, classOf.get(sub)!]]), dayRows.results as { owner_sub: string; day: string }[], todayKey())).get(sub)!
@@ -453,6 +601,30 @@ teacher.get('/students/:sub', async (c) => {
     books: { days: track.booksDays, last: track.booksLast },
     mock: track.mockAttempts > 0 ? { best: track.mockBest ?? 0, last: track.mockLast ?? 0, attempts: track.mockAttempts } : null,
     assignments: { ...taskCounts(track.tasks), list: track.tasks },
+    note: (noteRow.results[0] as { note: string } | undefined)?.note ?? '',
   }
   return privateJson(c, { student: body })
+})
+
+/** Anotação particular do professor sobre o aluno — some quando apagada. */
+teacher.put('/students/:sub/note', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const sub = c.req.param('sub')
+  const { subs } = await linkedStudents(db, owner)
+  if (!subs.includes(sub)) return c.json({ error: 'not_found', message: 'Aluno não vinculado à sua turma.' }, 404)
+  const body = await c.req.json<{ note?: unknown }>().catch(() => ({ note: undefined }))
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : ''
+  if (note) {
+    await db
+      .prepare(
+        `INSERT INTO student_notes (teacher_sub, owner_sub, note, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(teacher_sub, owner_sub) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+      )
+      .bind(owner, sub, note, now())
+      .run()
+  } else {
+    await db.prepare(`DELETE FROM student_notes WHERE teacher_sub = ? AND owner_sub = ?`).bind(owner, sub).run()
+  }
+  return privateJson(c, { ok: true, note })
 })
