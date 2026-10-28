@@ -176,6 +176,18 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
 
 ## Pendente (importante)
 
+- **Commit + deploy feitos (28/10, 23:41 UTC)**: commit `063419f` (32 arquivos,
+  +2779) com tudo desde a família; `sites_deploy` no preview com a key
+  `study-backlog-preview-20261028-03`, receipt `succeeded` e `published: true`.
+  No ar: bundle `index-UvYuRlF6.js` (igual ao build local), `/trilha` e
+  `/gabarito` 200, `auth/status` com `ai:true` (BRAINUP + GROQ), `/api/me` 401,
+  POST sem origem 403, e na sessão real do navegador o painel do professor com
+  o card "Relatório mensal" + seção "Acessibilidade" + botões de backup,
+  sem erro de console. `.gitignore` agora cobre `preview-serve.mjs` e `tmp-*`.
+  **Não testado no público**: as telas de aluno (Trilha/gabarito) — a sessão
+  logada é de professora (redireciona como projetado) — e os fluxos de IA
+  (só validados com stub local).
+
 - **Ideias aprovadas e ainda não feitas** (os lotes C/D): desafio do dia com
   matéria escolhida; baralho da turma (professor publica para os alunos);
   resumo combinado de todos os filhos no responsável; caderno de erros;
