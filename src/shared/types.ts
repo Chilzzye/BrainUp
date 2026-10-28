@@ -159,7 +159,7 @@ export interface Session {
 
 /** Papel da conta: o aluno usa o app de estudo; o professor cai na área
  *  /professor, com acesso só ao progresso dos alunos vinculados. */
-export type Role = 'student' | 'teacher'
+export type Role = 'student' | 'teacher' | 'family'
 
 export interface Me {
   user: { sub: string; name?: string; email?: string; picture?: string }
@@ -387,6 +387,30 @@ export interface MockAttempt {
   createdAt: number
   subject: string | null
   topic: string | null
+}
+
+/** Números da semana que o boletim da família mostra (GET /study/weekly).
+ *  Vem junto do texto — o responsável vê o resumo e os dados sem clicar. */
+export interface FamilyWeek {
+  /** Dias com estudo registrado nos últimos 7 dias. */
+  days: number
+  minutes: number
+  /** Desafios concluídos na semana e o total de acertos deles. */
+  challenges: number
+  correct: number
+  total: number
+  /** Listas de leitura geradas na semana (aba Livros). */
+  books: number
+  /** Cartões dominados (mastery >= 80) no total, não só da semana. */
+  mastered: number
+}
+
+/** Aluno conectado a uma conta de responsável (área /família), pelo código
+ *  que o próprio aluno gerou. */
+export interface FamilyStudent {
+  sub: string
+  name: string
+  linkedAt: number
 }
 
 /** Essay correction by the AI: the five ENEM competencies, 0–200 each. */

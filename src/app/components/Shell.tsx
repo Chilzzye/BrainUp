@@ -1,4 +1,4 @@
-import { ChartColumn, ClipboardList, CircleHelp, Ellipsis, Flame, Gamepad2, House, Layers, ListChecks, Settings, School, Star, Target, Trophy, Users } from 'lucide-react'
+import { ChartColumn, ClipboardList, CircleHelp, Ellipsis, Flame, Gamepad2, HeartHandshake, House, Layers, ListChecks, Settings, School, Star, Target, Trophy, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
@@ -25,6 +25,7 @@ const navItems = [
   { to: '/metas', label: 'Metas', icon: Target, end: false },
   { to: '/conquistas', label: 'Conquistas', icon: Trophy, end: false },
   { to: '/stats', label: 'Progresso', icon: ChartColumn, end: false },
+  { to: '/familia', label: 'Família', icon: HeartHandshake, end: false },
   { to: '/ajuda', label: 'Ajuda', icon: CircleHelp, end: false },
   { to: '/settings', label: 'Configurações', icon: Settings, end: false },
 ] as const
@@ -37,12 +38,19 @@ const teacherNavItems = [
   { to: '/settings', label: 'Configurações', icon: Settings, end: false },
 ] as const
 
+/** Navegação do responsável: só o acompanhamento do aluno conectado. */
+const familyNavItems = [
+  { to: '/familia', label: 'Acompanhamento', icon: HeartHandshake, end: true },
+  { to: '/ajuda', label: 'Ajuda', icon: CircleHelp, end: false },
+  { to: '/settings', label: 'Configurações', icon: Settings, end: false },
+] as const
+
 /** Fixed tabs on the mobile bar; every other tab lives in the "Mais" sheet. */
 
 export function Shell() {
   const { data: me } = useMe()
   const { data: rewards } = useRewards()
-  const items = me?.role === 'teacher' ? teacherNavItems : navItems
+  const items = me?.role === 'teacher' ? teacherNavItems : me?.role === 'family' ? familyNavItems : navItems
   const primaryNav = items.slice(0, 4)
   const secondaryNav = items.slice(4)
   const avatarEmoji = AVATARS.find((a) => a.id === rewards?.avatar)?.emoji

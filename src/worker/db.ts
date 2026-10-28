@@ -218,6 +218,18 @@ const SCHEMA = [
     PRIMARY KEY (class_id, owner_sub)
   )`,
   `CREATE INDEX IF NOT EXISTS class_members_owner ON class_members(owner_sub)`,
+  // Responsável conectado a um aluno pelo código de 6 caracteres que o aluno
+  // gera na aba Família. Um responsável pode ter vários alunos.
+  `CREATE TABLE IF NOT EXISTS family_links (
+    id TEXT PRIMARY KEY,
+    family_sub TEXT NOT NULL,
+    student_sub TEXT NOT NULL,
+    code TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (family_sub, student_sub)
+  )`,
+  `CREATE INDEX IF NOT EXISTS family_links_family ON family_links(family_sub, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS family_links_student ON family_links(student_sub)`,
   // Simulados (modo prova): cada tentativa fica registrada (melhor não é
   // obrigatório — é prática de prova, não desafio do dia).
   `CREATE TABLE IF NOT EXISTS mock_scores (
@@ -284,6 +296,9 @@ const MIGRATIONS = [
   // ficam NULL e continuam valendo como simulado "sem foco".
   `ALTER TABLE mock_scores ADD COLUMN subject TEXT`,
   `ALTER TABLE mock_scores ADD COLUMN topic TEXT`,
+  // Código que o aluno entrega ao responsável (mesma lógica do código de
+  // turma do professor): guardado no perfil, gerado sob demanda.
+  `ALTER TABLE profile ADD COLUMN family_code TEXT`,
 ]
 
 let ready: Promise<void> | undefined

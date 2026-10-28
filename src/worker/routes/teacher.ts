@@ -17,9 +17,10 @@ teacher.use('*', async (c, next) => {
   await next()
 })
 
-/** Sem caracteres parecidos (0/O, 1/I/L) — fácil de ler ao ditar. */
-const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-const newCode = () => Array.from({ length: 6 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('')
+/** Sem caracteres parecidos (0/O, 1/I/L) — fácil de ler ao ditar.
+ *  Exportado: o código de responsável do aluno usa o mesmo alfabeto. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+export const newCode = () => Array.from({ length: 6 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('')
 
 const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(',')
 

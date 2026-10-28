@@ -34,9 +34,11 @@ export function Onboarding() {
   const [isTeacher, setIsTeacher] = useState(false)
   const [registry, setRegistry] = useState('')
   const [teacherSchool, setTeacherSchool] = useState('')
+  // Responsável: sem perguntas de estudo — entra com o código do aluno.
+  const [isFamily, setIsFamily] = useState(false)
 
   const finish = useApiMutation(
-    (answers: { interests: string[]; schoolYear: SchoolYear | null; school: string; difficulties: string[]; role?: 'teacher'; registry?: string }) =>
+    (answers: { interests: string[]; schoolYear: SchoolYear | null; school: string; difficulties: string[]; role?: 'teacher' | 'family'; registry?: string }) =>
       api<{ ok: boolean }>('/me/onboarding', { method: 'POST', json: answers }),
     ['me', 'decks'],
     { onSuccess: () => navigate('/', { replace: true }) },
@@ -45,7 +47,7 @@ export function Onboarding() {
   const script: Msg[] = [
     { from: 'bot', text: `Olá${first ? `, ${first}` : ''}! 👋 Eu sou o assistente da ${BRAND}.` },
     { from: 'bot', text: 'Antes de entrarmos, umas perguntinhas rápidas para montar seu plano.' },
-    { from: 'bot', text: 'Primeira: você é aluno ou professor?' },
+    { from: 'bot', text: 'Primeira: você é aluno, professor ou responsável?' },
   ]
 
   useEffect(() => {
@@ -79,13 +81,26 @@ export function Onboarding() {
     set(list.includes(value) ? list.filter((i) => i !== value) : [...list, value])
   }
 
-  /** Primeira escolha: aluno segue o chat de estudo; professor vai direto
-   *  para a comprovação (registro funcional + escola) e cai no painel. */
-  function pickRole(kind: 'student' | 'teacher') {
+  /** Primeira escolha: aluno segue o chat de study; professor vai direto
+   *  para a comprovação (registro funcional + escola) e cai no painel;
+   *  responsável cai na área da família e conecta os filhos pelo código. */
+  function pickRole(kind: 'student' | 'teacher' | 'family') {
     if (step !== 'role') return
     if (kind === 'student') {
       ask('Sou aluno', 'interests')
       window.setTimeout(() => say('Ótimo! O que você gosta de estudar?'), 700)
+      return
+    }
+    if (kind === 'family') {
+      setIsFamily(true)
+      setMessages((prev) => [...prev, { from: 'user', text: 'Sou responsável' }])
+      setStep('confirm')
+      window.setTimeout(() => {
+        say('Bem-vindo! Digite o código que o aluno gerou na aba Família para ver o boletim da semana dele.')
+        say('Pode entrar — é só colar o código quando abrir o app. 🚀')
+        setStep('entering')
+        finish.mutate({ interests: [], schoolYear: null, school: '', difficulties: [], role: 'family' })
+      }, 650)
       return
     }
     setIsTeacher(true)
@@ -111,6 +126,12 @@ export function Onboarding() {
       role: 'teacher',
       registry: registry.trim(),
     })
+  }
+
+  /** Responsável: papel já escolhido no passo anterior, só concluir. */
+  function sendFamily() {
+    if (step !== 'entering') setStep('entering')
+    finish.mutate({ interests: [], schoolYear: null, school: '', difficulties: [], role: 'family' })
   }
 
   function sendInterests() {
@@ -191,7 +212,7 @@ export function Onboarding() {
           {entering && (
             <div className="mt-3 flex items-center gap-2.5 self-start text-[13.5px] text-muted">
               <Spinner />
-              {isTeacher ? 'Abrindo seu painel…' : 'Criando seus baralhos do ano…'}
+              {isFamily ? 'Abrindo seus acompanhamentos…' : isTeacher ? 'Abrindo seu painel…' : 'Criando seus baralhos do ano…'}
             </div>
           )}
           {finish.error && (
@@ -200,7 +221,7 @@ export function Onboarding() {
               <button
                 type="button"
                 className="font-medium underline"
-                onClick={() => (isTeacher ? sendTeacher() : step === 'year' ? pickYear(year ?? 'ef2-7') : step === 'school' ? sendSchool() : step === 'difficulties' ? sendDifficulties() : sendInterests())}
+                onClick={() => (isFamily ? sendFamily() : isTeacher ? sendTeacher() : step === 'year' ? pickYear(year ?? 'ef2-7') : step === 'school' ? sendSchool() : step === 'difficulties' ? sendDifficulties() : sendInterests())}
               >
                 Tentar de novo
               </button>
@@ -211,7 +232,7 @@ export function Onboarding() {
         {step === 'role' && (
           <div className="border-t border-line pt-5">
             <p className="mb-3 text-[13px] text-muted">Escolha como você vai usar o {BRAND}:</p>
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid gap-2.5 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => pickRole('student')}
@@ -227,6 +248,14 @@ export function Onboarding() {
               >
                 <span className="block text-[15px] font-semibold">Sou professor</span>
                 <span className="mt-1 block text-[12.5px] text-muted">Painel da turma: acompanhe o progresso dos seus alunos.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => pickRole('family')}
+                className="rounded-card bg-surface p-4 text-left shadow-card transition-colors hover:bg-surface-2"
+              >
+                <span className="block text-[15px] font-semibold">Sou responsável</span>
+                <span className="mt-1 block text-[12.5px] text-muted">Acompanhe a semana do aluno pelo código dele.</span>
               </button>
             </div>
           </div>

@@ -7,7 +7,7 @@ import type { AppContext } from '../env'
 import { profileLines } from '../profile'
 import { parseQuestions } from './activities'
 import { providerMessage } from './ai'
-import { assignmentStatus, SUBJECTS, type Assignment, type EssayFeedback, type MissionsDay, type MockAttempt, type RankingBoard } from '../../shared/types'
+import { assignmentStatus, SUBJECTS, type Assignment, type EssayFeedback, type FamilyWeek, type MissionsDay, type MockAttempt, type RankingBoard } from '../../shared/types'
 
 export const study = new Hono<AppContext>()
 
@@ -380,10 +380,9 @@ study.get('/ranking', async (c) => {
 
 /* --------------------------- Tarefas (lado do aluno) --------------------------- */
 
-/** Assignments for the classes this student joined, with done state. */
-study.get('/assignments', async (c) => {
-  const db = c.get('db')
-  const owner = c.get('user').sub
+/** Tarefas das turmas do aluno, com estado de feito — o mesmo que a área do
+ *  responsável mostra por lá (extraído para reuso). */
+export async function assignmentsFor(db: D1Database, owner: string): Promise<Assignment[]> {
   const rows = await db
     .prepare(
       `SELECT a.id, a.title, a.note, a.due_day, a.created_at, c.class_name,
@@ -395,7 +394,7 @@ study.get('/assignments', async (c) => {
     )
     .bind(owner, owner)
     .all<Record<string, unknown>>()
-  const items: Assignment[] = rows.results.map((r) => ({
+  return rows.results.map((r) => ({
     id: r.id as string,
     className: (r.class_name as string) ?? '',
     title: r.title as string,
@@ -407,8 +406,10 @@ study.get('/assignments', async (c) => {
     memberCount: Number(r.members ?? 0),
     status: assignmentStatus(Boolean(r.mine), (r.due_day as string | null) ?? null, dayKey()),
   }))
-  return privateJson(c, { items })
-})
+}
+
+/** Assignments for the classes this student joined, with done state. */
+study.get('/assignments', async (c) => privateJson(c, { items: await assignmentsFor(c.get('db'), c.get('user').sub) }))
 
 /** Mark an assignment as done (idempotent). */
 study.post('/assignments/:id/done', async (c) => {
@@ -432,7 +433,7 @@ const WEEKLY_SYSTEM = [
 
 /** Números dos últimos 7 dias + texto corrido já montado (sem IA).
  *  É o que o GET devolve na leitura; o POST usa os mesmos fatos por cima. */
-async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: string; template: string }> {
+export async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: string; template: string; stats: FamilyWeek }> {
   const since = now() - 7 * 86_400_000
   const sinceDay = new Date(since).toISOString().slice(0, 10)
   const [sessions, challenges, mastered, days, books] = await db.batch([
@@ -457,22 +458,31 @@ async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: str
     `concluiu ${challengeRow.n} desafio(s) com ${challengeRow.c} de ${challengeRow.t} acertos, já domina ${masteredCount} cartões ` +
     `e deixou ${bookDays} lista(s) de leitura na aba Livros. ` +
     `Manter pelo menos 15 minutos por dia é o suficiente para segurar a sequência na próxima semana.`
-  return { facts, template }
+  const stats: FamilyWeek = {
+    days: weekDays,
+    minutes,
+    challenges: Number(challengeRow.n),
+    correct: Number(challengeRow.c),
+    total: Number(challengeRow.t),
+    books: bookDays,
+    mastered: masteredCount,
+  }
+  return { facts, template, stats }
 }
 
 /** Resumo da semana já pronto na abertura — a família consulta sem clicar. */
 study.get('/weekly', async (c) => {
-  const { template } = await weeklyDigest(c.get('db'), c.get('user').sub)
-  return privateJson(c, { summary: template, generated: false })
+  const { template, stats } = await weeklyDigest(c.get('db'), c.get('user').sub)
+  return privateJson(c, { summary: template, generated: false, stats })
 })
 
 /** Weekly digest for the family: AI-written when a key exists, templated otherwise. */
 study.post('/weekly', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const { facts, template } = await weeklyDigest(db, owner)
+  const { facts, template, stats } = await weeklyDigest(db, owner)
 
-  if (!hasAi(c.env)) return privateJson(c, { summary: template, generated: false })
+  if (!hasAi(c.env)) return privateJson(c, { summary: template, generated: false, stats })
   const lines = await profileLines(db, owner)
   const result = await callModel(
     c.env,
@@ -481,5 +491,5 @@ study.post('/weekly', async (c) => {
     25_000,
   )
   const reply = result.ok ? result.data?.choices?.[0]?.message?.content?.trim() : null
-  return privateJson(c, { summary: reply || template, generated: Boolean(reply) })
+  return privateJson(c, { summary: reply || template, generated: Boolean(reply), stats })
 })

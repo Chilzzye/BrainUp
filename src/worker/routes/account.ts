@@ -5,6 +5,7 @@ import { buildBaseDecks } from '../baseDecks'
 import { id, mapSession, now, streakWithShield, wipeUser } from '../db'
 import type { AppContext } from '../env'
 import { clearUser, freshStart, seedUser } from '../seed'
+import { newCode } from './teacher'
 import { INTERESTS, SCHOOL_LEVELS, SCHOOL_YEARS, SUBJECTS, THEMES, DEFAULT_THEME, subjectsForYear, type Appearance, type ExtraActivityKind, type Me, type SchoolLevel, type SchoolYear, type Stats } from '../../shared/types'
 
 export const account = new Hono<AppContext>()
@@ -87,7 +88,12 @@ account.get('/me', async (c) => {
     streak: (await streakWithShield(db, user.sub, new Set([...(await sessionDays(db, user.sub)), ...(await challengeDays(db, user.sub))]))).current,
     seeded: Boolean(row.seeded_at),
     onboarded: Boolean((profile.results[0] as { onboarded_at: number | null } | undefined)?.onboarded_at),
-    role: (profile.results[0] as { role?: string | null } | undefined)?.role === 'teacher' ? 'teacher' : 'student',
+    role:
+      (profile.results[0] as { role?: string | null } | undefined)?.role === 'teacher'
+        ? 'teacher'
+        : (profile.results[0] as { role?: string | null } | undefined)?.role === 'family'
+          ? 'family'
+          : 'student',
     registry: (profile.results[0] as { teacher_registry: string | null } | undefined)?.teacher_registry ?? null,
     interests: (interestRows.results as { interest: string }[]).map((r) => r.interest),
     extraInterests: (extraRows.results as { label: string }[]).map((r) => r.label),
@@ -189,6 +195,35 @@ account.put('/me/identification', async (c) => {
 
 // Vínculo com a turma do professor pelo código de 6 caracteres. O professor
 // mostra o código; aqui o aluno entra e passa a aparecer no painel dele.
+/** Código de 6 letras que o aluno entrega ao responsável (área /família).
+ *  Gerado na primeira leitura e guardado no perfil; mesma mecânica do código
+ *  de turma do professor. */
+account.get('/me/family-code', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const row = await db
+    .prepare(`SELECT role, family_code FROM profile WHERE owner_sub = ?`)
+    .bind(owner)
+    .first<{ role: string | null; family_code: string | null }>()
+  if (row?.role !== 'student') return c.json({ error: 'forbidden', message: 'Só conta de aluno tem código de responsável.' }, 403)
+  if (row.family_code) return privateJson(c, { code: row.family_code })
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newCode()
+    const taken = await db.prepare(`SELECT 1 AS ok FROM profile WHERE family_code = ?`).bind(code).first()
+    if (taken) continue
+    const res = await db
+      .prepare(`UPDATE profile SET family_code = ?, updated_at = ? WHERE owner_sub = ? AND family_code IS NULL`)
+      .bind(code, now(), owner)
+      .run()
+    if (res.meta.changes > 0) return privateJson(c, { code })
+    // Outra escrita criou o código primeiro: vale o que já está salvo.
+    const fresh = await db.prepare(`SELECT family_code FROM profile WHERE owner_sub = ?`).bind(owner).first<{ family_code: string | null }>()
+    if (fresh?.family_code) return privateJson(c, { code: fresh.family_code })
+  }
+  return c.json({ error: 'server_error', message: 'Não deu para gerar o código agora. Tente de novo.' }, 500)
+})
+
 account.post('/me/class-join', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
@@ -280,6 +315,19 @@ account.post('/me/onboarding', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const input = await c.req.json<{ interests?: unknown; schoolYear?: unknown; schoolLevel?: unknown; school?: unknown; difficulties?: unknown; role?: unknown; registry?: unknown }>()
+
+  // Conta de responsável: sem baralhos nem onboarding de aluno — cai na área
+  // /família e conecta os filhos pelo código que cada aluno gera.
+  if (input.role === 'family') {
+    await db
+      .prepare(
+        `INSERT INTO profile (owner_sub, onboarded_at, themeHue, role, updated_at) VALUES (?, ?, ?, 'family', ?)
+         ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, role = 'family', teacher_registry = NULL, updated_at = excluded.updated_at`,
+      )
+      .bind(owner, now(), 250, now())
+      .run()
+    return privateJson(c, { ok: true, role: 'family' as const })
+  }
 
   // Conta de professor: papel + comprovação (registro funcional) + escola onde
   // leciona. Sem baralhos nem onboarding de estudante — cai direto em /professor.

@@ -12,6 +12,7 @@ import { rememberAccount } from './lib/accounts'
 import { ActivitiesPage } from './pages/Activities'
 import { About } from './pages/About'
 import { Deck } from './pages/Deck'
+import { Familia } from './pages/Familia'
 import { Flashcards } from './pages/Flashcards'
 import { GoalsPage } from './pages/Goals'
 import { Help } from './pages/Help'
@@ -76,11 +77,19 @@ function Gate() {
   if (!me.data?.onboarded) return <Onboarding />
   // The monitor's calm mode turns off decorative movement app-wide.
   const isTeacher = me.data.role === 'teacher'
+  const isFamily = me.data.role === 'family'
   return (
     <MotionConfig reducedMotion={me.data?.calm ? 'always' : 'user'}>
       <Routes>
         <Route element={<Shell />}>
-          {isTeacher ? (
+          {isFamily ? (
+            <>
+              {/* Área do responsável: um espaço à parte, como o do professor.
+                  Os alunos entram pelo código que cada um gera na aba Família. */}
+              <Route index element={<Navigate to="/familia" replace />} />
+              <Route path="familia" element={<Familia />} />
+            </>
+          ) : isTeacher ? (
             <>
               {/* Área do professor: um site à parte — só painel e turmas. */}
               <Route index element={<TeacherHome />} />
@@ -100,6 +109,7 @@ function Gate() {
               <Route path="redacao" element={<Navigate to="/" replace />} />
               <Route path="ranking" element={<Navigate to="/" replace />} />
               <Route path="tarefas" element={<Navigate to="/" replace />} />
+              <Route path="familia" element={<Navigate to="/" replace />} />
               <Route path="decks/:id" element={<Navigate to="/" replace />} />
             </>
           ) : (
@@ -111,6 +121,8 @@ function Gate() {
               <Route path="metas" element={<GoalsPage />} />
               <Route path="conquistas" element={<RewardsPage />} />
               <Route path="stats" element={<StatsPage />} />
+              {/* Boletim da semana para o responsável acompanhar. */}
+              <Route path="familia" element={<Familia />} />
               <Route path="brincar" element={<PlayPage />} />
               <Route path="pratica" element={<Pratica />} />
               {/* Abas antigas viram segmentos das páginas que as absorveram. */}
@@ -127,7 +139,7 @@ function Gate() {
           <Route path="sobre" element={<About />} />
           <Route path="ajuda" element={<Help />} />
         </Route>
-        {!isTeacher && (
+        {!isTeacher && !isFamily && (
           <>
             <Route path="decks/:id/flashcards" element={<Flashcards />} />
             <Route path="decks/:id/learn" element={<Learn />} />

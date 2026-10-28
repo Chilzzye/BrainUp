@@ -44,9 +44,36 @@
    rotula o histórico de "Tentativas anteriores". O "melhor simulado" do
    professor continua global — não mudou comportamento, só há dado agora.
 
+8. **Área da Família** — rota nova `/familia` (`src/app/pages/Familia.tsx`):
+   boletim da semana com o resumo em texto, 5 tiles de números reais, o
+   estado das tarefas (pendente/atrasada/feita) e botão "Copiar" que põe um
+   texto pronto na área de transferência para mandar ao responsável.
+   `GET /study/weekly` passou a devolver `stats` (`FamilyWeek` em
+   `types.ts`) junto do texto; `FamilySummary.tsx` virou o hook
+   `useWeeklySummary()`, compartilhado pelo card da Home e pela página
+   (mesma chave de cache, uma chamada só); entrada "Família" no menu "Mais"
+   (`Shell.tsx`) + rota (e redirecionamento no painel do professor) em
+   `App.tsx`. **Ainda não commitado nem publicado.**
+
+9. **Área do responsável com código** (igual à do professor) — papel novo
+   `family`: terceira opção no onboarding ("Sou responsável"), `Role` e
+   `/me` passam a devolvê-lo, `App.tsx` ganhou um terceiro ramo de rotas
+   (index → `/familia`) e `Shell.tsx` os `familyNavItems` (Acompanhamento /
+   Ajuda / Configurações). O **aluno** gera um código de 6 letras no card
+   "Conectar um responsável" (`GET /me/family-code`, coluna `family_code`,
+   reusa o `newCode` do professor) e o **responsável** conecta em
+   `POST /family/link` (404 para código inválido, 400 se curto, 201 no OK),
+   vê a lista (`/family/students`), troca de aluno, desconecta (`/unlink`) e
+   lê o boletim (`/family/report?student=` → resumo + `stats` + tarefas;
+   403 para quem não é responsável ou não está conectado). Tabela nova
+   `family_links` (vários alunos por conta). `weeklyDigest` e `assignmentsFor`
+   viraram exports em `routes/study.ts` para a área reusar.
+
 Arquivos alterados nesta sessão: `src/shared/types.ts`,
-`src/worker/db.ts`, `src/worker/routes/{teacher,study,books}.ts`, `src/worker/env.ts`,
-`src/app/components/FamilySummary.tsx`, `src/app/pages/{Teacher,Tarefas,Books,Simulado}.tsx`,
+`src/worker/db.ts`, `src/worker/index.ts`, `src/worker/routes/{teacher,study,books,account,family}.ts`,
+`src/worker/env.ts`,
+`src/app/App.tsx`, `src/app/components/{Shell,FamilySummary}.tsx`,
+`src/app/pages/{Familia,Onboarding,Teacher,Tarefas,Books,Simulado}.tsx`,
 `wrangler.jsonc`, `vite.config.ts`, `README.md`.
 
 ## Pendente (importante)
@@ -98,6 +125,25 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
   foco nunca rodou de ponta a ponta **daqui**; no preview publicado o provedor
   responde (o simulado do dia existe lá), só não se testou montar foco do
   zero por falta de sessão de teste.
+- Smoke test rápido (26/10): `typecheck` + `build` passando; local (5173)
+  `health`, `auth/status`, `me`, `decks`, `study/{weekly,assignments,missions,mock}`,
+  `books/today`, `rewards`, `ai/history`, `stats` → 200 (`activities/today` e
+  `study/mock` 502 = IA inalcançável daqui; `teacher/students` 403 para aluno);
+  publicado: `/` 200, HTML/CSS/JS com tipo correto, rotas privadas 401 sem
+  sessão e 200 com a sessão do navegador (`me`, `weekly`, `assignments`,
+  `decks`, `books/today`, `missions`), nenhum erro de console do app. Página
+  `/familia` testada no dev: render, menu "Mais" com o atalho e botão
+  "Copiar" gravando na área de transferência (toast de sucesso).
+- **Área do responsável (novo)**: `typecheck` + `build` passando; no D1 local
+  a tabela `family_links` e a coluna `family_code` criadas e o código gerado
+  (`M6RA38`, estável na segunda leitura); API: aluno → 403 em `/family/*`,
+  código curto → 400, inexistente → 404, conectar → 201, lista → 200,
+  relatório → 200 (com `summary`/`stats`/`tasks`), aluno não conectado → 403,
+  desconectar → 200 e 403 em seguida, papel trocado no `/me` e voltado para
+  `student`. Na interface: aba do aluno com o código, área do responsável
+  vazia → colar `TEST22` → chip "Aluno Teste" com resumo, números, tarefas e
+  botão desconectar; nav própria. Sem erro de console (só o HMR do Vite).
+  Dados de teste apagados e conta dev restaurada para `student`.
 
 ## Dicas do ambiente
 

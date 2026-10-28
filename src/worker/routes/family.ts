@@ -1,0 +1,95 @@
+import { Hono } from 'hono'
+
+import { privateJson } from '../auth'
+import { id, now } from '../db'
+import type { AppContext } from '../env'
+import type { FamilyStudent } from '../../shared/types'
+import { assignmentsFor, weeklyDigest } from './study'
+
+/** Área do responsável: espelho da área do professor — conta própria,
+ *  conecta os alunos pelo código que cada um gera na aba Família e mostra o
+ *  boletim da semana de cada um (leitura, sem nada de estudar por aqui). */
+export const family = new Hono<AppContext>()
+
+/** Só contas com papel de responsável entram; as demais levam 403. */
+family.use('*', async (c, next) => {
+  const row = await c.get('db').prepare(`SELECT role FROM profile WHERE owner_sub = ?`).bind(c.get('user').sub).first<{ role: string }>()
+  if (row?.role !== 'family') return c.json({ error: 'forbidden', message: 'Área restrita a responsáveis.' }, 403)
+  await next()
+})
+
+/** Alunos conectados a esta conta (pode ser mais de um). */
+family.get('/students', async (c) => {
+  const rows = await c
+    .get('db')
+    .prepare(
+      `SELECT l.student_sub AS sub, l.created_at AS linked_at, u.display_name
+         FROM family_links l LEFT JOIN users u ON u.owner_sub = l.student_sub
+        WHERE l.family_sub = ? ORDER BY l.created_at`,
+    )
+    .bind(c.get('user').sub)
+    .all<{ sub: string; linked_at: number; display_name: string | null }>()
+  const items: FamilyStudent[] = rows.results.map((r) => ({
+    sub: r.sub,
+    name: r.display_name?.trim() || 'Aluno',
+    linkedAt: Number(r.linked_at),
+  }))
+  return privateJson(c, { items })
+})
+
+/** Conecta um aluno pelo código que ele gerou. */
+family.post('/link', async (c) => {
+  const db = c.get('db')
+  const familySub = c.get('user').sub
+  const input = await c.req.json<{ code?: unknown }>().catch(() => ({}) as { code?: unknown })
+  const code = typeof input.code === 'string' ? input.code.trim().toUpperCase().replace(/[\s-]+/g, '') : ''
+  if (code.length < 4 || code.length > 8) {
+    return c.json({ error: 'bad_request', message: 'Digite o código do aluno (6 letras e números).' }, 400)
+  }
+  const student = await db
+    .prepare(`SELECT p.owner_sub AS sub, p.role, u.display_name FROM profile p LEFT JOIN users u ON u.owner_sub = p.owner_sub WHERE p.family_code = ?`)
+    .bind(code)
+    .first<{ sub: string; role: string | null; display_name: string | null }>()
+  if (!student || student.role !== 'student') return c.json({ error: 'not_found', message: 'Código não encontrado. Peça de novo ao aluno.' }, 404)
+  if (student.sub === familySub) return c.json({ error: 'bad_request', message: 'Este código é o seu.' }, 400)
+
+  await db
+    .prepare(
+      `INSERT INTO family_links (id, family_sub, student_sub, code, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(family_sub, student_sub) DO UPDATE SET code = family_links.code, created_at = family_links.created_at`,
+    )
+    .bind(id(), familySub, student.sub, code, now())
+    .run()
+  const item: FamilyStudent = { sub: student.sub, name: student.display_name?.trim() || 'Aluno', linkedAt: now() }
+  return privateJson(c, { ok: true, student: item }, 201)
+})
+
+/** Desconecta um aluno — o responsável sai do acompanhamento quando quiser. */
+family.post('/unlink', async (c) => {
+  const input = await c.req.json<{ sub?: unknown }>().catch(() => ({}) as { sub?: unknown })
+  const studentSub = typeof input.sub === 'string' ? input.sub.slice(0, 64) : ''
+  if (!studentSub) return c.json({ error: 'bad_request', message: 'Escolha o aluno.' }, 400)
+  await c.get('db').prepare(`DELETE FROM family_links WHERE family_sub = ? AND student_sub = ?`).bind(c.get('user').sub, studentSub).run()
+  return privateJson(c, { ok: true })
+})
+
+/** Boletim de um aluno conectado: resumo da semana, números e tarefas. */
+family.get('/report', async (c) => {
+  const db = c.get('db')
+  const familySub = c.get('user').sub
+  const studentSub = (c.req.query('student') ?? '').slice(0, 64)
+  const link = await db
+    .prepare(`SELECT created_at FROM family_links WHERE family_sub = ? AND student_sub = ?`)
+    .bind(familySub, studentSub)
+    .first<{ created_at: number }>()
+  if (!link) return c.json({ error: 'forbidden', message: 'Conecte este aluno pelo código antes.' }, 403)
+
+  const userRow = await db.prepare(`SELECT display_name FROM users WHERE owner_sub = ?`).bind(studentSub).first<{ display_name: string | null }>()
+  const [digest, tasks] = await Promise.all([weeklyDigest(db, studentSub), assignmentsFor(db, studentSub)])
+  return privateJson(c, {
+    student: { sub: studentSub, name: userRow?.display_name?.trim() || 'Aluno', linkedAt: Number(link.created_at) },
+    summary: digest.template,
+    stats: digest.stats,
+    tasks,
+  })
+})
