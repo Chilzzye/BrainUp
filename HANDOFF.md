@@ -264,6 +264,255 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
 - **Placar**: 2/2 → 0/1 mantém 2/2 (a regra antiga daria 2/1); 3/3 empatado
   vira 3/3; 1/5 não derruba; extra 1/4 → 0/1 mantém 1/4 → 3/4 sobe.
 
+## Sessão de 29/10 (parte 2): simulado com chips/cronômetro, histórico do responsável, folha e produção
+
+Tudo publicado no preview **e** na production.
+
+**Simulado** (feito no fim da sessão anterior, validado aqui)
+- **Chips de conteúdo por matéria**: escolher "Matemática" troca o campo livre
+  pelos tópicos de `curriculum.ts` ("racionais e irracionais", "porcentagem e
+  juros", …) + "limpar"; o foco vai no POST e continua no cache por foco.
+- **Prova cronometrada**: cronômetro (sugerido = 1 min por questão), botão
+  Pausar/Retomar (congelou em 00:08 ao pausar e voltou a correr ao retomar),
+  aviso de "tempo sugerido" (toast único + linha) e aviso de pausa.
+
+**Histórico de semanas do responsável (novo)**
+- `weeklyDigest(db, owner, range?)` ganhou janela opcional (`since`/`until`) —
+  mesma consulta, mesmo período do boletim, então o histórico não pode divergir
+  dele.
+- `GET /api/family/history?student=` devolve 8 janelas de 7 dias
+  (`FamilyWeekTrend`: período, dias, minutos, desafios, acertos, listas,
+  `current`). Calculado na hora: sem tabela nova e sem snapshot desatualizado.
+- Fronteira: o `until` da janela corrente é amanhã e as demais encostam dia a
+  dia — sem isso o dia da virada entrava em duas semanas (medido: as 8 janelas
+  somam exatamente os 5 dias / 120 min / 12 acertos / 2 listas do relatório).
+- Tela: card **Evolução 📈** (barras de dias + tabela, linha "· atual"), só
+  para aluno conectado (403 sem vínculo).
+
+**Print do boletim**
+- Botão "Folha" também no lado do responsável; o período da folha passou a ser
+  `agora - 7 dias … hoje` (era -6) para bater com a janela que gerou os números.
+
+**Alinhamento família × professor + bug do D1**
+- `followUp` (lista e detalhe do professor) agora conta **dias e listas em 7
+  dias**, igual à família — a linha da turma passou a dizer "2 dias · 1 lista"
+  para o mesmo aluno cujo boletim mostra 2/1. O relatório mensal continua do
+  mês (é a régua dele).
+- **Bug real achado no teste**: `/teacher/students` e `/students/:sub`
+  devolviam "Algo deu errado" — `lastSeenRows` montava um compound SELECT com
+  **6 blocos** `UNION ALL` e o D1 recusa mais de **5**
+  (`SQLITE_ERROR: too many terms in compound SELECT`; medido com script: 5 OK,
+  6 erro). Virou uma consulta simples por fonte + `seenFrom()` para juntar.
+  `studyDaysSql` já está nas 5 — deixei aviso em `db.ts` para não virar 6.
+
+**Baralho da turma (novo — o último item do lote)**
+- Tabela `class_decks` (snapshot: título, descrição, interesse e até 500
+  cartões) + coluna `decks.class_deck_id` (de onde veio o baralho), as duas
+  com migração para o banco que já existe.
+- Professor: `GET/POST/DELETE /api/teacher/classes/:id/decks` — publicar tira
+  uma cópia do momento (republicar o mesmo baralho devolve o que já existe,
+  sem duplicar), apagar a turma leva os publicados junto; a rotas destrói os
+  `class_decks` também no apagar-conta e no reset global.
+- Aluno: `GET /api/study/class-decks` (pareamento escola+turma e código de
+  turma) e `POST /api/study/class-decks/:id/import` — a cópia vira baralho do
+  aluno (pode editar/estudar) e `class_deck_id` impede importar duas vezes.
+- Tela: no painel do professor, card **Baralhos da turma 📚** (turma + baralho
+  + lista publicada com data e botão de retirar); em Cartões, prateleira
+  **Baralhos da turma 📚** com botão **Adicionar** → **Com você** (desativado).
+- Testado de ponta a ponta: publicar (201, 15 cartões) → repetir (`already`)
+  → lista (1 item) → 404 para baralho/turma de outro → 400 sem corpo; aluno
+  via pareamento (1 item, `imported:false`) → importar (201) → de novo
+  (`already:true`, mesmo id) → 404 id desconhecido → cópia com os 15 cartões;
+  no navegador, prateleira com **Com você** e clique em **Adicionar**
+  virando **Com você** (baralho entrando em "Seus baralhos"); apagar a turma
+  zerou `class_decks` e a lista do aluno.
+
+**Testes**
+- `bun run typecheck` e `bun run build` → exit 0 (repetidos após cada alteração).
+- API com fixture de outubro: relatório `2026-10` = 5 dias / 120 min / 3
+  desafios (12/15) / 2 listas / melhor simulado 80%; histórico somando o mesmo;
+  vínculo sem código → 404, histórico sem vínculo → 403; área do professor 403
+  para responsável e vice-versa.
+- No navegador (preview local, IA com stub): `/familia` do responsável (chip,
+  resumo, Evolução, Folha com logo/números/período), `/familia` do aluno
+  (código + Folha), `/pratica` (chips de Matemática, cronômetro pausando e
+  retomando, aviso de pausa), `/professor` ("2 dias · 1 lista") e home com o
+  card de resumo → **zero erro de console**.
+- Dados de teste apagados: fixture `clean`, vínculo e turma removidos,
+  `dev-user` de volta para `student`.
+
+**Publicações**
+- Preview: key `study-backlog-familia-20261029-01`, `succeeded` 29/10 03:31
+  UTC, `published: true`, bundle `index-C46oJT1I.js` (igual ao build local),
+  D1/R2 e segredos preservados.
+- **Production (nunca tinha sido implantada)**: `sites_enable_auth` (cliente
+  OIDC `cc2ede07…` já com callback de produção), `sites_add_storage` D1 `DB` +
+  R2 `FILES`, deploy key `study-prod-deploy-20261029-01` (`succeeded`) e
+  publicação `study-prod-publish-20261029-01` → **`published: true`** em
+  https://site-2cc95f027eb5443385a819e2d688ada4.freebuff.page (`/` 200 com o
+  mesmo bundle, `/familia` 200, `/api/me` 401, `auth/status` 200, POST sem
+  sessão 403). **Falta**: segredos `BRAINUP`, `GROQ` e `GIFT_ALLOW` — só
+  existem no preview e nenhum arquivo local guarda os valores, então a
+  produção está sem IA até colarem em Sites → Secrets (produção); não pede
+  redeploy.
+
+**Notificação/lembrete (pesquisa, não implementado)**
+- Pesquisa de serviço externo (Gravity) indicou **Knock** — orquestrador com
+  plano grátis (10 mil mensais) e REST chamável direto do Worker — mas exige
+  conta + `KNOCK_API_KEY`/`KNOCK_SIGNING_KEY` e um provedor de entrega (Twilio
+  para SMS/WhatsApp). É decisão de conta: fica o link de setup pronto.
+
+## Sessão de 29/10 (parte 3): Ajuda por área + autorização por e-mail
+
+**Ajuda (o que foi pedido)**
+- **Responsável**: o `/ajuda` dele caía no tutorial do ALUNO. `Help()` agora
+  tem três ramos e o papel `family` recebe `GuardianHelp` + `FAMILY_TOPICS`
+  (Começar, Conectar, Boletim, Evolução, Folha, Configurações, Privacidade) —
+  só o que existe na área dele: código de 6 letras, chips, resumo + os 5
+  números, tarefas com selo, aviso de inatividade, Evolução (8 janelas),
+  Semana da casa, Folha e a frase “aqui é só leitura”. Nav dele conferida na
+  tela (Acompanhamento / Ajuda / Configurações).
+- **Professor conferido e completado**: faltavam a seção **Baralhos da turma**
+  (com chip novo), o **Relatório mensal para a coordenação** (em Alertas e
+  exportação), o **backup** em Configurações → Dados (estava escrito “só o
+  Deletar conta”) e a **autorização por e-mail** em Como começar. O tutorial do
+  aluno também passou a mencionar a autorização na seção “Área do professor”.
+- **Configurações do responsável**: as seções de estudante (`Sua turma`,
+  `Identificação do estudante`, `Seu perfil`, `Status das IAs`, `Restaurar
+  baralhos de exemplo`, `Limpar biblioteca`) passaram a ser `isStudent` —
+  antes o responsável via tudo isso (só ele não era excluído; professor já
+  era). Conta / Aparência / Acessibilidade / Tema / Dados seguem nos três
+  papéis.
+
+**Autorização por e-mail para criar conta de professor (novo)**
+- Pesquisa no Gravity: recomendou **Knock** (orquestrador — ainda precisa de um
+  provedor de entrega por fora); do catálogo, a opção simples é **Resend**
+  (`RESEND_API_KEY`, REST pura por fetch, grátis até 3 mil/mês). Implementado
+  contra a API do Resend, sem SDK.
+- Env (`env.ts`): `TEACHER_APPROVAL_EMAIL` (destinatário), `RESEND_API_KEY` e
+  `EMAIL_FROM` (padrão: o próprio destinatário). **Sem `TEACHER_APPROVAL_EMAIL`
+  nada muda** — conta de professor continua imediata (é o caso do preview e da
+  produção hoje).
+- Fluxo (`src/worker/approval.ts`): token de 32 bytes → envio **antes** de
+  gravar (falhou = 502/503 e a conta não é criada, dá para tentar de novo) →
+  `profile.teacher_pending = 1` + `teacher_token` + `teacher_requested_at`
+  (três `ALTER TABLE` em `MIGRATIONS`).
+- Travas: `/me` devolve `teacherPending` e `teacherApproval`; rota pública
+  `GET /api/teacher/approve?token=` (montada fora do router autenticado,
+  protegida pelo token e de uso único) devolve página HTML; o middleware do
+  router `teacher` responde **403 `teacher_pending`** em todas as rotas; e
+  `App.tsx` mostra a tela **TeacherPending** (novo componente em
+  `Teacher.tsx`) no lugar do app inteiro, com “Já foi autorizado — atualizar”.
+- Onboarding: aviso “ao concluir, enviamos um pedido de autorização por e-mail”
+  e botão **Pedir autorização** quando `teacherApproval` está ligado; onboarding
+  de aluno e de responsável zeram `teacher_pending`.
+- Sem chave, em loopback, o Worker **joga o link no log** (é assim que o teste
+  local roda); sem chave fora de loopback → 503, nunca um pedido preso em
+  silêncio.
+- **Limite de envios** (29/10, segunda observação levantada na revisão):
+  tabela nova `approval_sends (owner_sub, sent_at)` no `SCHEMA` + índice, uma
+  linha por e-mail aceito. `approvalRateCheck` roda **antes** do envio e
+  responde **429 `approval_rate_limited`** com mensagem amigável quando: passa
+  o **resfriamento de 15 min** (`SEND_COOLDOWN_MS`) ou o **teto diário de 5**
+  (`SEND_DAILY_LIMIT`, janela móvel de 24 h). `approvalRateRecord` grava só
+  **depois** do envio aceito (falha de envio não consome o resfriamento) e
+  descarta o histórico fora da janela. Só a rota de onboarding de professor
+  envia e-mail, então o limite fica nela.
+
+**Testes desta rodada**
+- `bun run typecheck` e `bun run build` → exit 0 (repetidos após cada etapa).
+- `tmp-approval-test.mjs` (Miniflare, **15/15**): `/me` → onboarding professor
+  com `pending:true` → `/me` com `teacherPending` → `/api/teacher/classes` e
+  `/api/teacher/students` 403 `teacher_pending` → **repetir o pedido na hora →
+  429 resfriamento → 5 envios gravados nas últimas 24 h → 429 teto diário →
+  histórico zerado → 200 `pending:true` de novo** → token no banco → link errado
+  404 → link certo 200 HTML → `/me` liberado → classes 200 → reuso do link 404
+  → onboarding de aluno devolvendo `role: student` e `teacherPending:false`.
+- Navegador (preview local): `/ajuda` nas três contas (responsável com os 7
+  chips e nav própria; professor com Baralhos da turma + relatório mensal +
+  backup + autorização; aluno intacto com 13 seções), Configurações do
+  responsável sem seções de estudante e a do professor com o selo e sem
+  “Status das IAs”, tela **Aguardando autorização** com registro e os 3 passos,
+  página de aprovação e o painel liberando depois do clique — **zero erro de
+  console**. `dev-user` de volta para `student` (`teacherPending:false`).
+- **Envio real testado em 29/10 ~17:07 UTC na produção**: o usuário criou os
+  três segredos (`TEACHER_APPROVAL_EMAIL`, `RESEND_API_KEY`, `EMAIL_FROM =
+  BrainUp <onboarding@resend.dev>`) no ambiente **production**; como o código
+  de lá era anterior à autorização, publicei o build atual (key
+  `study-aprovacao-prod-20261029-01`, receipt `succeeded`, `published: true`,
+  bundle `index-i-jCe7j_.js`). Na origem publicada: sign-in SSO sem senha →
+  `/me` com `teacherApproval:true` → `POST /me/onboarding` (professor) →
+  **200 `pending:true`** = Resend aceitou chave, remetente e destinatário →
+  `/me` `teacherPending:true`, `/api/teacher/classes` **403 `teacher_pending`**
+  e a tela **Aguardando autorização** com registro e os 3 passos.
+- **Fim a fim confirmado pelo usuário (29/10 ~17:20 UTC)**: o e-mail chegou no
+  Gmail e o clique no link destravou — `/me` com `teacherPending:false` e
+  `/api/teacher/classes` **200 `{items:[]}`** (era 403). Resend em modo de
+  teste (`onboarding@resend.dev` → só a conta cadastrada) funcionando.
+  Nesta mesma janela o `/api/me` devolveu uma vez `Site unavailable` (transitório,
+  na chamada seguinte 200) — observar se repetir.
+- **Preview sem os segredos**: lá a autorização segue desligada (conta de
+  professor continua imediata) — para testar no preview é preciso repetir os
+  mesmos três segredos na aba Preview.
+
+**Correção de texto do usuário**: a marca é **da BrainUp** (feminino, como no
+resto do app) — os meus “do BrainUp”/“no BrainUp” viraram “da/na BrainUp”
+(Ajuda, tela de espera, e-mail, página de aprovação) e, para não deixar dois
+padrões, também o toast do backup, o intro do tutorial do aluno e os prompts
+do desafio/atividades. `grep "do BrainUp\|no BrainUp\|o BrainUp"` em `src/` →
+nenhuma ocorrência.
+
+**Publicação**
+- `bun run typecheck` + `bun run build` → exit 0 (bundle `index-i-jCe7j_.js`).
+- Preview: `sites_deploy` key `study-ajuda-aprovacao-20261029-01`, receipt
+  **`succeeded`** 29/10 04:27 UTC; `sites_inspect` → `published: true`,
+  `deployed_at 2026-10-29T04:27:02`, bindings `BRAINUP`/`DB`/`FILES`/
+  `GIFT_ALLOW`/`GROQ` preservados (4/25 variáveis).
+- Na origem publicada: `/` 200 referenciando o **mesmo bundle do build local**,
+  `/ajuda` `/familia` `/professor` 200 `text/html`, `/api/auth/status` 200,
+  `/api/me` 401 e a rota nova `/api/teacher/approve?token=x` → 404 com a página
+  “Link inválido ou já usado” (ou seja, a migração das três colunas novas já
+  rodou no D1 publicado: a consulta existe e responde). `/ajuda` no navegador
+  com a sessão real: guia do professor com os 8 chips, as seções novas e “da
+  BrainUp”, **zero erro de console**.
+- **Production não foi reimplantada nesta rodada** (continua com o deploy das
+  03:50 UTC, sem a Ajuda nova nem a autorização).
+
+**Situação**: preview publicado com tudo desta rodada; **nenhum commit** (19
+arquivos alterados no máximo, sendo 12 meus).
+
+## Sessão de 29/10 (parte 4): limite de envios + política de privacidade
+
+11. **Limite de envios da autorização** (2ª observação da revisão — detalhes na
+    seção da autorização): tabela `approval_sends` no `SCHEMA`, checagem antes
+    do envio → **429 `approval_rate_limited`** (resfriamento de 15 min por
+    conta + teto de 5 por dia em janela móvel de 24 h) e gravação só depois do
+    envio aceito.
+12. **Política de privacidade** em `/privacidade` (nova `Privacidade.tsx`):
+    10 blocos escritos contra o código — o que é guardado (incluindo que o
+    **e-mail não vai para o banco** e que a foto do gabarito só passa pela IA),
+    com quem compartilha (**Freebuff** login, **Cloudflare** hospedagem/D1/R2,
+    **Gemini + Groq** na IA, **Resend** no e-mail de autorização), o que cada
+    papel enxerga, direitos (backup / corrigir / deletar conta / desfazer
+    vínculo), retenção, crianças e adolescentes, segurança e contato. Rota
+    dentro do Shell para os três papéis e **pública**: no `Gate`, 401 +
+    `/privacidade` renderiza a versão standalone (cabeçalho com marca +
+    “Voltar”). Links na tela de entrada, em Configurações → Dados e no pé do
+    `/sobre`.
+
+**Testes**: `bun run typecheck` e `bun run build` → exit 0;
+`tmp-approval-test.mjs` **15/15** (os 3 novos: 429 resfriamento, 429 teto diário,
+volta a 200). No navegador (harness local `preview-serve.mjs`): `/privacidade`
+logado com os 10 blocos e **zero erro de console**, clique partindo de
+Configurações → Dados até a página, link presente no `/sobre`, e — com
+`FREEBUFF_CLIENT_ID` local temporário para forçar o 401 — a versão standalone
+(h1, “Voltar”, 10 seções, sem nav lateral) e o link “Política de privacidade”
+na tela de entrada. Binding de teste removida depois; harness registrado no
+Preview na `127.0.0.1:53928`.
+
+**Situação**: nada commitado e nada publicado nesta rodada — limite de envios e
+política vivem só no working tree.
+
 ## Pendente (importante)
 
 - **Commits e deploys**: `063419f` (32 arquivos, +2779) + `aad9820` (registro)
@@ -281,25 +530,33 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
   página de professor, então não há chamada de professor — não é bug de aluno.
   A secret `OUTRA_IA_TEZTE` (28/10) não é referenciada em nenhum código.
 
-- **Ideias aprovadas e ainda não feitas** (lotes C/D): baralho da turma
-  (professor publica para os alunos); resumo combinado de todos os filhos no
-  responsável; prova cronometrada no simulado; chips de conteúdo por matéria +
-  histórico de semanas; print do boletim + PWA; notificação/lembrete (pesquisar
-  serviço antes de integrar). *Feitos em 29/10: **caderno de erros** (abaixo)
-  e já existia o desafio do dia com matéria escolhida.*
-- **Último commit `aad9820`**: o caderno de erros (29/10) **foi publicado no
-  preview** (deploy de 29/10) mas seguiu **sem commit**; as correções de 30/10
-  (régua de dias, resumo da família, baralho 404, placar do dia) também estão
-  no working tree, **não commitadas**.
+- **Ideias aprovadas e ainda não feitas**: resumo combinado de todos os filhos
+  no responsável; print do boletim virar **PWA**; notificação/lembrete
+  (pesquisa feita — Knock; falta conta/credenciais). *Feitos em 29/10:
+  caderno de erros, chips de conteúdo por matéria, prova cronometrada,
+  histórico de semanas, print do boletim **e baralho da turma**.*
+- **Arquivos modificados sem commit**: os 11 do turno anterior (chips +
+  cronômetro, histórico, alinhamento, correção do D1 e baralho da turma — que
+  já estão no preview e na production) **mais os 12 desta rodada** (Ajuda por
+  área, Configurações do responsável e a autorização de conta de professor,
+  incluindo o novo `src/worker/approval.ts`). **Production republicada em
+  29/10 17:05 UTC** com esse código (o preview já o tinha desde 04:27).
+- **Ligar a autorização de conta de professor**: **feito e testado em 29/10**
+  na produção (três segredos + deploy + e-mail entregue + clique liberando o
+  painel). Sobra: repetir os segredos na aba **Preview** se quiser o mesmo
+  comportamento lá. Os dados do teste na produção são `TESTE-APROVACAO-2026` /
+  `Escola de teste (homologação)` — trocar pelos reais (novo onboarding de
+  professor manda outro e-mail) ou zerar com um onboarding de aluno, que devolve
+  `role: student` com `teacherPending: false`.
 
-- **Production nunca implantada**: o site `484019bc-34b4-4cb7-a33d-2e6394062498`
-  tem só o preview publicado; o ambiente `production` nunca teve deploy e
-  também está sem auth/D1/R2 provisionados (precisa `sites_enable_auth` +
-  `sites_add_storage` antes de qualquer publicação lá).
+- **Production implantada em 29/10** (auth + D1 + R2 + deploy + publicação
+  `published: true`); **faltam os segredos** `BRAINUP`, `GROQ` e `GIFT_ALLOW`
+  para a IA funcionar lá (colar em Sites → Secrets do ambiente production).
 - Ideias em aberto (não implementadas): sugestões de conteúdo por matéria no
-  lugar do texto livre; tópicos do "caderno de erros" discutidos antes;
-  filtrar/rotular o "melhor simulado" do professor por foco (agora há dado
-  para isso).
+  lugar do texto livre (os chips já usam `curriculum.ts`, falta tirar o campo
+  livre); tópicos do "caderno de erros" discutidos antes; filtrar/rotular o
+  "melhor simulado" do professor por foco (agora há dado para isso); testar o
+  celular (viewport estreito nunca foi varrido).
 
 ## Verificação já feita
 

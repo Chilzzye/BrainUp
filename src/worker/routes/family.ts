@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
-import type { FamilyStudent, FamilyWeek, HouseholdWeek } from '../../shared/types'
+import type { FamilyStudent, FamilyWeek, FamilyWeekTrend, HouseholdWeek } from '../../shared/types'
 import { assignmentsFor, weeklyDigest } from './study'
 
 /** Área do responsável: espelho da área do professor — conta própria,
@@ -149,4 +149,48 @@ family.get('/report', async (c) => {
     tasks,
     lastSeenAt: lastSeen > 0 ? lastSeen : null,
   })
+})
+
+/** Quantas janelas de 7 dias o histórico devolve (a corrente + 7 anteriores). */
+const HISTORY_WEEKS = 8
+
+/** Evolução: as últimas 8 janelas de 7 dias com a MESMA régua do boletim.
+ *  Calculado na hora em vez de guardar snapshot — nunca fica desatualizado e
+ *  não precisa de migração — e só para aluno conectado, igual ao boletim. */
+family.get('/history', async (c) => {
+  const db = c.get('db')
+  const familySub = c.get('user').sub
+  const studentSub = (c.req.query('student') ?? '').slice(0, 64)
+  const link = await db
+    .prepare(`SELECT 1 AS ok FROM family_links WHERE family_sub = ? AND student_sub = ?`)
+    .bind(familySub, studentSub)
+    .first()
+  if (!link) return c.json({ error: 'forbidden', message: 'Conecte este aluno pelo código antes.' }, 403)
+
+  const span = 7 * 86_400_000
+  const end = now()
+  // Janelas encostadas: a fronteira do dia fica com a mais nova (o `until` da
+  // corrente é amanhã para o dia de hoje contar — mesma régua do boletim).
+  const ranges = Array.from({ length: HISTORY_WEEKS }, (_, index) => ({
+    since: end - (index + 1) * span,
+    until: index === 0 ? end + 86_400_000 : end - index * span,
+  }))
+  const digests = await Promise.all(ranges.map((range) => weeklyDigest(db, studentSub, range)))
+  const fmt = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const items: FamilyWeekTrend[] = digests.map((digest, index) => {
+    const start = new Date(ranges[index].since).toISOString().slice(0, 10)
+    const stop = new Date((index === 0 ? end : ranges[index].until - 1)).toISOString().slice(0, 10)
+    return {
+      week: start,
+      label: `${fmt(start)} – ${fmt(stop)}`,
+      current: index === 0,
+      days: digest.stats.days,
+      minutes: digest.stats.minutes,
+      challenges: digest.stats.challenges,
+      correct: digest.stats.correct,
+      total: digest.stats.total,
+      books: digest.stats.books,
+    }
+  })
+  return privateJson(c, { items })
 })

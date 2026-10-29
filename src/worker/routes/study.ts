@@ -2,13 +2,13 @@ import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
 import { AI_NOT_CONFIGURED, callModel, hasAi } from '../aiClient'
-import { addTopicScore, id, now, streakWithShield, studyDaysSql } from '../db'
+import { addTopicScore, hueFor, id, now, streakWithShield, studyDaysSql } from '../db'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
 import { topicsFor } from '../curriculum'
 import { parseQuestions } from './activities'
 import { providerMessage } from './ai'
-import { assignmentStatus, SUBJECTS, subjectsForYear, type Assignment, type EssayFeedback, type FamilyWeek, type GoalStatus, type MissionsDay, type MockAttempt, type RankingBoard, type SchoolYear, type StudyProgress, type SubjectProgress, type TopicProgress } from '../../shared/types'
+import { assignmentStatus, SUBJECTS, subjectsForYear, type Assignment, type ClassDeck, type EssayFeedback, type FamilyWeek, type GoalStatus, type MissionsDay, type MockAttempt, type RankingBoard, type SchoolYear, type StudyProgress, type SubjectProgress, type TopicProgress } from '../../shared/types'
 
 export const study = new Hono<AppContext>()
 
@@ -620,17 +620,35 @@ const WEEKLY_SYSTEM = [
 ].join('\n')
 
 /** Números dos últimos 7 dias + texto corrido já montado (sem IA).
- *  É o que o GET devolve na leitura; o POST usa os mesmos fatos por cima. */
-export async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: string; template: string; stats: FamilyWeek; days: string[] }> {
-  const since = now() - 7 * 86_400_000
+ *  É o que o GET devolve na leitura; o POST usa os mesmos fatos por cima.
+ *  `range` troca a janela (o histórico do responsável pede semanas passadas)
+ *  sem mudar a régua: mesma consulta, mesmas contas. */
+export async function weeklyDigest(
+  db: D1Database,
+  owner: string,
+  range?: { since: number; until: number },
+): Promise<{ facts: string; template: string; stats: FamilyWeek; days: string[] }> {
+  const since = range?.since ?? now() - 7 * 86_400_000
+  // `until` é exclusivo e, por dia, o limite é o próprio dia de `until`: na
+  // fronteira entre duas janelas do histórico o dia fica com a janela mais
+  // nova, então ele não conta duas vezes. Quem termina "agora" passa `until`
+  // de amanhã para o dia de hoje ainda entrar na conta.
+  const until = range?.until ?? now() + 86_400_000
   const sinceDay = new Date(since).toISOString().slice(0, 10)
-  const daysSql = studyDaysSql([owner], { since: { day: sinceDay, ms: since } })
+  const untilDay = new Date(until).toISOString().slice(0, 10)
+  const daysSql = studyDaysSql([owner], { since: { day: sinceDay, ms: since }, until: { day: untilDay, ms: until } })
   const [sessions, challenges, mastered, days, books] = await db.batch([
-    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub = ? AND created_at >= ?`).bind(owner, since),
-    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(correct), 0) AS c, COALESCE(SUM(total), 0) AS t FROM activity_scores WHERE owner_sub = ? AND day >= ?`).bind(owner, sinceDay),
+    db
+      .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub = ? AND created_at >= ? AND created_at < ?`)
+      .bind(owner, since, until),
+    db
+      .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(correct), 0) AS c, COALESCE(SUM(total), 0) AS t FROM activity_scores WHERE owner_sub = ? AND day >= ? AND day < ?`)
+      .bind(owner, sinceDay, untilDay),
     db.prepare(`SELECT COUNT(*) AS n FROM card_progress WHERE owner_sub = ? AND mastery >= 80`).bind(owner),
     db.prepare(`SELECT DISTINCT day FROM (${daysSql.sql})`).bind(...daysSql.params),
-    db.prepare(`SELECT COUNT(*) AS n FROM book_picks WHERE owner_sub = ? AND day >= ?`).bind(owner, sinceDay),
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM book_picks WHERE owner_sub = ? AND day >= ? AND day < ?`)
+      .bind(owner, sinceDay, untilDay),
   ])
   const minutes = Math.round(Number((sessions.results[0] as { ms: number }).ms) / 60_000)
   const dayList = (days.results as { day: string }[]).map((r) => r.day)
@@ -739,4 +757,92 @@ study.get('/progress', async (c) => {
     })
   }
   return privateJson(c, { year, subjects } satisfies StudyProgress)
+})
+
+/* ---------------- Baralhos da turma (publicados pelo professor) ---------------- */
+
+/** Turmas do aluno: pareamento automático (escola + turma, igual ao painel do
+ *  professor) e código de turma digitado na identificação. */
+async function myClasses(db: D1Database, owner: string): Promise<{ id: string; name: string }[]> {
+  const [byProfile, byCode] = await db.batch([
+    db
+      .prepare(
+        `SELECT c.id, c.class_name FROM classes c
+           JOIN student_profile sp
+             ON LOWER(TRIM(sp.school_name)) = LOWER(c.school_name) AND LOWER(TRIM(sp.class_name)) = LOWER(c.class_name)
+          WHERE sp.owner_sub = ? AND TRIM(c.class_name) <> ''`,
+      )
+      .bind(owner),
+    db.prepare(`SELECT c.id, c.class_name FROM class_members m JOIN classes c ON c.id = m.class_id WHERE m.owner_sub = ?`).bind(owner),
+  ])
+  const out = new Map<string, string>()
+  for (const row of [...byProfile.results, ...byCode.results] as { id: string; class_name: string }[]) {
+    if (!out.has(row.id)) out.set(row.id, row.class_name)
+  }
+  return [...out].map(([classId, name]) => ({ id: classId, name }))
+}
+
+/** Baralhos publicados na turma do aluno, com o que ele já importou. */
+study.get('/class-decks', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const classes = await myClasses(db, owner)
+  if (classes.length === 0) return privateJson(c, { items: [] as ClassDeck[], classes })
+  const list = classes.map(() => '?').join(',')
+  const [rows, mine] = await db.batch([
+    db
+      .prepare(`SELECT id, title, description, interest, cards, created_at FROM class_decks WHERE class_id IN (${list}) ORDER BY created_at DESC LIMIT 50`)
+      .bind(...classes.map((k) => k.id)),
+    db.prepare(`SELECT class_deck_id FROM decks WHERE owner_sub = ? AND class_deck_id IS NOT NULL`).bind(owner),
+  ])
+  const imported = new Set((mine.results as { class_deck_id: string }[]).map((r) => r.class_deck_id))
+  const items: ClassDeck[] = (
+    rows.results as { id: string; title: string; description: string | null; interest: string | null; cards: string; created_at: number }[]
+  ).map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    interest: row.interest,
+    cardCount: (JSON.parse(row.cards) as unknown[]).length,
+    imported: imported.has(row.id),
+    createdAt: Number(row.created_at),
+  }))
+  return privateJson(c, { items, classes })
+})
+
+/** Importa o baralho da turma para os meus baralhos — cópia própria: o aluno
+ *  edita e estuda sem depender do professor, e o registro fica em
+ *  `decks.class_deck_id` para não importar duas vezes. */
+study.post('/class-decks/:id/import', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const publishedId = c.req.param('id')
+  const classes = await myClasses(db, owner)
+  if (classes.length === 0) return c.json({ error: 'forbidden', message: 'Você ainda não está numa turma.' }, 403)
+  const list = classes.map(() => '?').join(',')
+  const row = await db
+    .prepare(`SELECT id, title, description, interest, cards FROM class_decks WHERE id = ? AND class_id IN (${list})`)
+    .bind(publishedId, ...classes.map((k) => k.id))
+    .first<{ id: string; title: string; description: string | null; interest: string | null; cards: string }>()
+  if (!row) return c.json({ error: 'not_found', message: 'Baralho não encontrado na sua turma.' }, 404)
+
+  const already = await db.prepare(`SELECT id FROM decks WHERE owner_sub = ? AND class_deck_id = ?`).bind(owner, row.id).first<{ id: string }>()
+  if (already) return privateJson(c, { ok: true, deckId: already.id, already: true })
+
+  const cards = (JSON.parse(row.cards) as { term: string; definition: string }[]).slice(0, 500)
+  const deckId = id()
+  const t = now()
+  const statements = [
+    db
+      .prepare(`INSERT INTO decks (id, owner_sub, title, description, hue, created_at, updated_at, class_deck_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(deckId, owner, row.title, row.description, hueFor(row.title), t, t, row.id),
+  ]
+  if (row.interest) statements.push(db.prepare(`INSERT INTO deck_interests (deck_id, owner_sub, interest) VALUES (?, ?, ?)`).bind(deckId, owner, row.interest))
+  cards.forEach((card, i) => {
+    statements.push(
+      db.prepare(`INSERT INTO cards (id, owner_sub, deck_id, term, definition, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id(), owner, deckId, card.term, card.definition, i, t + i),
+    )
+  })
+  for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
+  return privateJson(c, { ok: true, deckId, already: false }, 201)
 })

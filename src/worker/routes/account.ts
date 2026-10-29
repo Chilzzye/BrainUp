@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 
 import { authMode, privateJson } from '../auth'
+import { approvalEnabled, approvalRateCheck, approvalRateRecord, approvalToken, sendApproval } from '../approval'
 import { buildBaseDecks } from '../baseDecks'
 import { id, mapSession, now, streakWithShield, studyDays, USER_TABLES, wipeUser } from '../db'
 import type { AppContext } from '../env'
@@ -58,7 +59,7 @@ account.get('/me', async (c) => {
   const [interestRows, difficultyRows, profile, idRow, extraRows] = await db.batch([
     db.prepare(`SELECT interest FROM interests WHERE owner_sub = ? ORDER BY created_at`).bind(user.sub),
     db.prepare(`SELECT subject FROM difficulties WHERE owner_sub = ? ORDER BY created_at`).bind(user.sub),
-    db.prepare(`SELECT onboarded_at, themeHue, themeId, schoolLevel, schoolYear, appearance, calm, role, teacher_registry, text_size, easy_read, high_contrast FROM profile WHERE owner_sub = ?`).bind(user.sub),
+    db.prepare(`SELECT onboarded_at, themeHue, themeId, schoolLevel, schoolYear, appearance, calm, role, teacher_registry, teacher_pending, text_size, easy_read, high_contrast FROM profile WHERE owner_sub = ?`).bind(user.sub),
     db.prepare(`SELECT school_name, class_name, student_number FROM student_profile WHERE owner_sub = ?`).bind(user.sub),
     db.prepare(`SELECT label FROM extra_interests WHERE owner_sub = ? ORDER BY created_at`).bind(user.sub)
   ])
@@ -83,6 +84,10 @@ account.get('/me', async (c) => {
           ? 'family'
           : 'student',
     registry: (profile.results[0] as { teacher_registry: string | null } | undefined)?.teacher_registry ?? null,
+    // Conta de professor criada e ainda esperando o aceite do e-mail de
+    // autorização — o app fica na tela de espera em vez do painel.
+    teacherPending: Number((profile.results[0] as { teacher_pending?: number | null } | undefined)?.teacher_pending ?? 0) === 1,
+    teacherApproval: approvalEnabled(c.env),
     interests: (interestRows.results as { interest: string }[]).map((r) => r.interest),
     extraInterests: (extraRows.results as { label: string }[]).map((r) => r.label),
     capabilities: { database: true, files: Boolean(c.env.FILES), auth: authMode(c.env, c.req.raw) === 'freebuff' ? 'freebuff' : 'development' },
@@ -335,7 +340,8 @@ account.post('/me/onboarding', async (c) => {
     await db
       .prepare(
         `INSERT INTO profile (owner_sub, onboarded_at, themeHue, role, updated_at) VALUES (?, ?, ?, 'family', ?)
-         ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, role = 'family', teacher_registry = NULL, updated_at = excluded.updated_at`,
+         ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, role = 'family', teacher_registry = NULL,
+           teacher_pending = 0, teacher_token = NULL, updated_at = excluded.updated_at`,
       )
       .bind(owner, now(), 250, now())
       .run()
@@ -343,18 +349,65 @@ account.post('/me/onboarding', async (c) => {
   }
 
   // Conta de professor: papel + comprovação (registro funcional) + escola onde
-  // leciona. Sem baralhos nem onboarding de estudante — cai direto em /professor.
+  // leciona. Sem baralhos nem onboarding de estudante — cai em /professor.
   if (input.role === 'teacher') {
     const registry = typeof input.registry === 'string' ? input.registry.trim().replace(/\s+/g, ' ').slice(0, 60) : ''
     const school = typeof input.school === 'string' ? input.school.trim().slice(0, 80) : ''
     if (registry.length < 4) return c.json({ error: 'bad_request', message: 'Informe seu registro funcional (mínimo de 4 caracteres) para comprovar que é professor.' }, 400)
     if (!school) return c.json({ error: 'bad_request', message: 'Informe a escola onde você leciona.' }, 400)
+
+    // Autorização por e-mail (quando TEACHER_APPROVAL_EMAIL está configurado):
+    // o pedido sai ANTES de gravar nada — se o envio falhar, a conta não é
+    // criada e a pessoa pode tentar de novo na mesma tela.
+    const session = c.get('user')
+    const token = approvalToken()
+    const pending = approvalEnabled(c.env)
+    if (pending) {
+      // Resfriamento: no máximo 1 pedido a cada 15 min e 5 por dia, por conta.
+      const rate = await approvalRateCheck(db, owner)
+      if (!rate.ok) {
+        const minutes = Math.max(1, Math.ceil(rate.waitMs / 60_000))
+        return c.json(
+          {
+            error: 'approval_rate_limited',
+            message:
+              rate.limit === 'cooldown'
+                ? `Você pediu autorização há pouco. Tente de novo em ${minutes} minuto${minutes > 1 ? 's' : ''}.`
+                : `O limite de 5 pedidos de autorização por dia foi atingido. Tente de novo ${minutes > 60 ? `em ${Math.ceil(minutes / 60)} h` : `em ${minutes} min`}.`,
+          },
+          429,
+        )
+      }
+      const sent = await sendApproval(c.env, c.req.raw, token, {
+        name: session.name ?? '',
+        email: session.email ?? null,
+        registry,
+        school,
+      })
+      if (!sent.ok) {
+        return c.json(
+          {
+            error: sent.mode === 'missing_key' ? 'approval_not_configured' : 'approval_failed',
+            message:
+              sent.mode === 'missing_key'
+                ? 'A autorização por e-mail não está configurada no servidor (falta a chave do provedor). Avise o administrador do app.'
+                : 'Não foi possível enviar o e-mail de autorização agora. Tente de novo em instantes.',
+          },
+          sent.mode === 'missing_key' ? 503 : 502,
+        )
+      }
+      // Só depois de aceito: falha de envio não pode consumir o resfriamento.
+      await approvalRateRecord(db, owner)
+    }
     await db
       .prepare(
-        `INSERT INTO profile (owner_sub, onboarded_at, themeHue, role, teacher_registry, updated_at) VALUES (?, ?, ?, 'teacher', ?, ?)
-         ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, role = 'teacher', teacher_registry = excluded.teacher_registry, updated_at = excluded.updated_at`,
+        `INSERT INTO profile (owner_sub, onboarded_at, themeHue, role, teacher_registry, teacher_pending, teacher_token, teacher_requested_at, updated_at)
+           VALUES (?, ?, ?, 'teacher', ?, ?, ?, ?, ?)
+         ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, role = 'teacher', teacher_registry = excluded.teacher_registry,
+           teacher_pending = excluded.teacher_pending, teacher_token = excluded.teacher_token,
+           teacher_requested_at = excluded.teacher_requested_at, updated_at = excluded.updated_at`,
       )
-      .bind(owner, now(), 250, registry, now())
+      .bind(owner, now(), 250, registry, pending ? 1 : 0, pending ? token : null, pending ? now() : null, now())
       .run()
     await db
       .prepare(
@@ -363,7 +416,7 @@ account.post('/me/onboarding', async (c) => {
       )
       .bind(owner, school, now())
       .run()
-    return privateJson(c, { ok: true, role: 'teacher' as const, registry, school })
+    return privateJson(c, { ok: true, role: 'teacher' as const, registry, school, pending })
   }
 
   const valid = cleanInterests(input.interests)
@@ -378,7 +431,7 @@ account.post('/me/onboarding', async (c) => {
   await db
     .prepare(
       `INSERT INTO profile (owner_sub, onboarded_at, themeHue, schoolLevel, schoolYear, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, schoolLevel = excluded.schoolLevel, schoolYear = excluded.schoolYear, updated_at = excluded.updated_at, role = 'student', teacher_registry = NULL`,
+       ON CONFLICT(owner_sub) DO UPDATE SET onboarded_at = excluded.onboarded_at, schoolLevel = excluded.schoolLevel, schoolYear = excluded.schoolYear, updated_at = excluded.updated_at, role = 'student', teacher_registry = NULL, teacher_pending = 0, teacher_token = NULL`,
     )
     .bind(owner, now(), 250, level, year, now())
     .run()

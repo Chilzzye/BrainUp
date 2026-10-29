@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import { CheckCircle2, Pause, Play, Timer, XCircle } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { subjectsForYear, type MockAttempt } from '../../shared/types'
+import { CURRICULUM, topicsFor } from '../../worker/curriculum'
 import { Button, Card, Field, Select, Skeleton, Spinner, useToast } from '../components/ui'
 import { api, useApiMutation, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -18,6 +19,19 @@ type MockPayload = {
 }
 /** Matéria + conteúdo escolhidos pelo aluno para montar o simulado. */
 type Focus = { subject: string; topic: string }
+
+/** Conteúdos de uma matéria: os do ano do aluno; sem ano cadastrado, a união
+ *  de todos os anos (sem repetir) — os chips substituem o texto livre. */
+function topicsForSubject(year: string | null, subject: string): string[] {
+  if (!subject) return []
+  const own = topicsFor(year ?? '', subject)
+  if (own.length > 0) return own
+  const seen = new Set<string>()
+  for (const plan of Object.values(CURRICULUM)) for (const topic of plan[subject] ?? []) seen.add(topic)
+  return [...seen]
+}
+
+const mmss = (total: number) => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 
 /** Simulado do dia: 10 questões estilo Enem, correção no final com explicação.
  *  O aluno pode focar em uma matéria e num conteúdo antes de montar. */
@@ -76,6 +90,31 @@ export function Simulado() {
   const current = questions[index]
   const correctCount = questions.filter((q, i) => answers[i] === q.answer).length
 
+  // Prova cronometrada: conta o tempo da prova (pausa quando o aluno pedir) e
+  // avisa uma vez quando passa do sugerido — 1 minuto por questão.
+  const runKey = `${data?.day ?? ''}|${mode}|${focus.subject}|${focus.topic}`
+  const suggested = Math.max(60, questions.length * 60)
+  const [elapsed, setElapsed] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [warned, setWarned] = useState(false)
+  useEffect(() => {
+    setElapsed(0)
+    setPaused(false)
+    setWarned(false)
+  }, [runKey])
+  useEffect(() => {
+    if (finished || paused || questions.length === 0) return
+    const id = window.setInterval(() => setElapsed((s) => s + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [finished, paused, questions.length])
+  const overtime = elapsed >= suggested
+  useEffect(() => {
+    if (overtime && !warned) {
+      setWarned(true)
+      toast(`Tempo sugerido atingido (${mmss(suggested)}) — pode pausar o cronômetro se quiser.`)
+    }
+  }, [overtime, warned, suggested, toast])
+
   function resetExam() {
     setAnswers({})
     setIndex(0)
@@ -110,6 +149,7 @@ export function Simulado() {
   const errorTopics = inErrors ? shownFocus.errors : []
   const hasFocus = inErrors || Boolean(shownFocus.subject || shownFocus.topic)
   const subjects = subjectsForYear(me?.schoolYear ?? null)
+  const topics = topicsForSubject(me?.schoolYear ?? null, draftSubject)
   const picker = (
     <Card className="mt-5 p-4">
       <p className="text-[13.5px] font-semibold">Montar um simulado</p>
@@ -137,6 +177,36 @@ export function Simulado() {
           Montar simulado
         </Button>
       </div>
+      {topics.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11.5px] font-medium text-faint">Conteúdos de {draftSubject}:</span>
+          {topics.map((topic) => {
+            const on = draftTopic.trim() === topic
+            return (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => setDraftTopic(on ? '' : topic)}
+                className={cx(
+                  'rounded-full border px-2.5 py-1 text-[12px] transition-colors',
+                  on
+                    ? 'border-accent bg-accent-soft font-semibold text-accent'
+                    : 'border-line-strong bg-surface text-muted hover:border-accent hover:text-accent',
+                )}
+              >
+                {topic}
+              </button>
+            )
+          })}
+          <button
+            type="button"
+            onClick={() => setDraftTopic('')}
+            className="px-1 text-[11.5px] text-faint underline transition-colors hover:text-accent"
+          >
+            limpar
+          </button>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2.5">
         {hasFocus ? (
           <>
@@ -242,10 +312,37 @@ export function Simulado() {
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-[26px] font-bold tracking-[-0.02em]">Simulado {inErrors ? 'dos meus erros' : hasFocus ? 'focado' : 'do dia'} 📝</h1>
-        <span className="text-[13px] text-muted tabular-nums">
-          {index + 1} de {questions.length}
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[13px] text-muted tabular-nums">
+            {index + 1} de {questions.length}
+          </span>
+          <span
+            className={cx(
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] font-semibold tabular-nums',
+              overtime ? 'border-danger/40 bg-danger-soft text-danger' : 'border-line-strong bg-surface text-muted',
+              paused && !overtime && 'border-warning/50 bg-warning-soft text-warning',
+            )}
+            title={`Tempo sugerido: ${mmss(suggested)} (${questions.length} questão(ões) × 1 min)`}
+          >
+            <Timer className="size-3.5" />
+            {mmss(elapsed)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            className="inline-flex items-center gap-1 rounded-control border border-line-strong bg-surface px-2 py-1 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent"
+          >
+            {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+            {paused ? 'Retomar' : 'Pausar'}
+          </button>
+        </div>
       </div>
+      {paused && (
+        <p className="mt-2 text-[12.5px] font-medium text-warning">Cronômetro pausado — o tempo parou de correr.</p>
+      )}
+      {overtime && !paused && (
+        <p className="mt-2 text-[12.5px] font-medium text-danger">Você passou do tempo sugerido ({mmss(suggested)}).</p>
+      )}
 
       {index === 0 && picker}
 

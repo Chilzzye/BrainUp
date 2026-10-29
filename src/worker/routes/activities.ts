@@ -16,7 +16,7 @@ export const activities = new Hono<AppContext>()
 const dayKey = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 
 const SYSTEM = [
-  'Você monta o desafio diário de estudos do BrainUp, no estilo Duolingo, para estudantes da escola pública brasileira (BNCC).',
+  'Você monta o desafio diário de estudos da BrainUp, no estilo Duolingo, para estudantes da escola pública brasileira (BNCC).',
   'Formato: SOMENTE JSON no formato {"questions":[{"kind":"mc|tf|fill","subject":"...","topic":"...","prompt":"...","options":["a","b","c","d"],"answer":0,"explanation":"..."}]}',
   'Regras das 8 perguntas:',
   '- Pelo menos 3 com kind "mc": 4 alternativas curtas (uma correta).',
@@ -287,7 +287,7 @@ const EXTRA_RULES = [
 
 const EXTRA_SYSTEM: Record<ExtraKind, string> = {
   match: [
-    'Você monta a atividade "Associar pares" do BrainUp: parear termos com os seus significados, estilo Duolingo, para estudantes da escola brasileira (BNCC).',
+    'Você monta a atividade "Associar pares" da BrainUp: parear termos com os seus significados, estilo Duolingo, para estudantes da escola brasileira (BNCC).',
     'Formato: {"subject":"...","prompt":"...","pairs":[{"left":"...","right":"..."}]}',
     'Regras:',
     '- Exatamente 4 pares.',
@@ -298,7 +298,7 @@ const EXTRA_SYSTEM: Record<ExtraKind, string> = {
     EXTRA_RULES,
   ].join('\n'),
   order: [
-    'Você monta a atividade "Ordenar" do BrainUp: colocar itens na ordem certa (cronologia histórica, etapas de um processo, ciclo da água…), para estudantes da escola brasileira (BNCC).',
+    'Você monta a atividade "Ordenar" da BrainUp: colocar itens na ordem certa (cronologia histórica, etapas de um processo, ciclo da água…), para estudantes da escola brasileira (BNCC).',
     'Formato: {"subject":"...","prompt":"...","items":["..."]}',
     'Regras:',
     '- Exatamente 5 itens, que JÁ VÊM na ordem correta (o app embaralha antes de mostrar).',
@@ -309,7 +309,7 @@ const EXTRA_SYSTEM: Record<ExtraKind, string> = {
     EXTRA_RULES,
   ].join('\n'),
   classify: [
-    'Você monta a atividade "Classificar" do BrainUp: separar itens em categorias, para estudantes da escola brasileira (BNCC).',
+    'Você monta a atividade "Classificar" da BrainUp: separar itens em categorias, para estudantes da escola brasileira (BNCC).',
     'Formato: {"subject":"...","prompt":"...","categories":["A","B"],"items":[{"text":"...","category":0}]}',
     'Regras:',
     '- Exatamente 2 categorias, com nomes curtos (até 3 palavras).',

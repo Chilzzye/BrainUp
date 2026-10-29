@@ -25,6 +25,13 @@ export interface Env {
   GROQ_MODEL?: string
   // Comma-separated e-mails allowed to mint gift points (POST /rewards/gift).
   GIFT_ALLOW?: string
+  // Autorização de conta de professor (opcional): quando definido, criar a conta
+  // de professor pede autorização por e-mail para este endereço antes de abrir o
+  // painel. RESEND_API_KEY é a chave da API de e-mail (Sites → Segredos);
+  // EMAIL_FROM é o remetente (padrão: o próprio endereço de autorização).
+  TEACHER_APPROVAL_EMAIL?: string
+  RESEND_API_KEY?: string
+  EMAIL_FROM?: string
   // Workers AI (binding declarada em wrangler.jsonc para o dev local; nos
   // ambientes publicados só existe se a plataforma anexar a binding).
   // O app ainda usa o provedor externo acima — esta fica pronta para uso.

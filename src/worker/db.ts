@@ -225,6 +225,22 @@ const SCHEMA = [
     PRIMARY KEY (class_id, owner_sub)
   )`,
   `CREATE INDEX IF NOT EXISTS class_members_owner ON class_members(owner_sub)`,
+  // Baralho publicado pelo professor para a turma: um snapshot (título,
+  // descrição, interesse e cartões) que cada aluno importa para os próprios
+  // baralhos — assim quem entra na turma depois também recebe, e mudanças no
+  // baralho original não mexem no que já foi publicado.
+  `CREATE TABLE IF NOT EXISTS class_decks (
+    id TEXT PRIMARY KEY,
+    class_id TEXT NOT NULL,
+    teacher_sub TEXT NOT NULL,
+    source_deck_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    description TEXT,
+    interest TEXT,
+    cards TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS class_decks_class ON class_decks(class_id, created_at DESC)`,
   // Responsável conectado a um aluno pelo código de 6 caracteres que o aluno
   // gera na aba Família. Um responsável pode ter vários alunos.
   `CREATE TABLE IF NOT EXISTS family_links (
@@ -317,6 +333,14 @@ const SCHEMA = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (owner_sub, subject, topic)
   )`,
+  // Envios do e-mail de autorização de professor: uma linha por mensagem
+  // aceita pelo provedor. É a base do resfriamento (1 envio / 15 min) e do
+  // teto diário (5 / dia) por conta — falha de envio não grava linha.
+  `CREATE TABLE IF NOT EXISTS approval_sends (
+    owner_sub TEXT NOT NULL,
+    sent_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS approval_sends_owner ON approval_sends(owner_sub, sent_at DESC)`,
 ]
 
 // Columns added to tables that already exist in production: CREATE TABLE IF NOT
@@ -355,6 +379,15 @@ const MIGRATIONS = [
   `ALTER TABLE profile ADD COLUMN text_size TEXT NOT NULL DEFAULT 'normal'`,
   `ALTER TABLE profile ADD COLUMN easy_read INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE profile ADD COLUMN high_contrast INTEGER NOT NULL DEFAULT 0`,
+  // De onde veio o baralho: publicação do professor na turma (NULL nos que o
+  // aluno criou) — é o que marca "já importado" sem tabela extra.
+  `ALTER TABLE decks ADD COLUMN class_deck_id TEXT`,
+  // Autorização de conta de professor: enquanto teacher_pending = 1 o painel
+  // fica fechado e /api/teacher/* responde 403, até o link do e-mail ser usado.
+  // teacher_token é o token de um uso só enviado no e-mail de autorização.
+  `ALTER TABLE profile ADD COLUMN teacher_pending INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE profile ADD COLUMN teacher_token TEXT`,
+  `ALTER TABLE profile ADD COLUMN teacher_requested_at INTEGER`,
 ]
 
 let ready: Promise<void> | undefined
@@ -453,8 +486,10 @@ export async function resetAllAccountsOnce(db: D1Database, files?: R2Bucket): Pr
     // vínculos de família nos dois lados).
     db.prepare(`DELETE FROM assignments WHERE 1=1${keepTeacherSql}`).bind(...KEEP_SUBS),
     db.prepare(`DELETE FROM family_links WHERE 1=1`),
+    db.prepare(`DELETE FROM class_decks WHERE 1=1${keepTeacherSql}`).bind(...KEEP_SUBS),
     // Vínculos que apontam para turmas que já não existem mais.
     db.prepare(`DELETE FROM class_members WHERE class_id NOT IN (SELECT id FROM classes)`),
+    db.prepare(`DELETE FROM class_decks WHERE class_id NOT IN (SELECT id FROM classes)`),
   ])
   await db.prepare(`INSERT OR IGNORE INTO app_meta (key, value) VALUES (?, ?)`).bind(RESET_MARKER, String(Date.now())).run()
   resetChecked = true
@@ -500,6 +535,7 @@ export async function wipeUser(db: D1Database, files: R2Bucket | undefined, owne
   // vínculos ao entrar de novo na mesma identidade).
   await db.batch([
     db.prepare(`DELETE FROM assignments WHERE teacher_sub = ?`).bind(owner),
+    db.prepare(`DELETE FROM class_decks WHERE teacher_sub = ?`).bind(owner),
     db.prepare(`DELETE FROM family_links WHERE family_sub = ? OR student_sub = ?`).bind(owner, owner),
   ])
   await db.batch(USER_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_sub = ?`).bind(owner)))
@@ -685,7 +721,12 @@ export type StudyDaysRange = {
 }
 
 /** União dos dias de estudo com dono e janela — usar como subquery:
- *  `SELECT DISTINCT day FROM (${sql})`. Os params saem na mesma ordem. */
+ *  `SELECT DISTINCT day FROM (${sql})`. Os params saem na mesma ordem.
+ *
+ *  ATENÇÃO: o D1 recusa mais de 5 blocos no mesmo compound SELECT (SQLITE_ERROR
+ *  "too many terms in compound SELECT"), e esta união já está nas 5 — uma
+ *  sexta fonte de estudo precisa dividir em duas frases no batch, como o
+ *  `lastSeenRows` do painel do professor faz. */
 export function studyDaysSql(owners: string[], range?: StudyDaysRange): { sql: string; params: (string | number)[] } {
   const params: (string | number)[] = []
   // Ninguém para contar: subquery vazia e válida (evita `IN ()`, que o SQLite rejeita).

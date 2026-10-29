@@ -1,12 +1,14 @@
-import { Check, ClipboardCopy, Flame, Plus, QrCode as QrIcon, Trash2, Users } from 'lucide-react'
+import { Check, ClipboardCopy, Flame, Mail, Plus, QrCode as QrIcon, Trash2, Users } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 
-import { SCHOOL_YEARS, type ClassStudentSummary, type MonthlyReport, type SchoolYear, type TeacherClass } from '../../shared/types'
+import { SCHOOL_YEARS, type ClassDeck, type ClassStudentSummary, type MonthlyReport, type SchoolYear, type TeacherClass } from '../../shared/types'
 import { SCHOOL_OPTIONS } from '../../shared/schools'
 import { Button, ConfirmDialog, Dialog, Field, Select, Spinner, Textarea, useToast } from '../components/ui'
+import { Logo } from '../components/Shell'
 import { cx } from '../lib/cx'
-import { api, useApiMutation, useTeacherAssignments, useTeacherClasses, useTeacherStudent, useTeacherStudents } from '../lib/api'
+import { api, useApiMutation, useDecks, useMe, useTeacherAssignments, useTeacherClasses, useTeacherStudent, useTeacherStudents } from '../lib/api'
 
 /** "há 2 dias", "ontem", "há 35 min" — o último acesso de um aluno. */
 function relTime(ts: number | null): string {
@@ -24,6 +26,64 @@ function relTime(ts: number | null): string {
 /* ---------------------------------- Painel ---------------------------------- */
 
 /** O professor vê o progresso da turma — nunca o perfil completo do aluno. */
+/** Tela de espera: a conta de professor foi criada, mas o painel só abre
+ *  depois que o pedido de autorização enviado por e-mail é aprovado. */
+export function TeacherPending() {
+  const { data: me } = useMe()
+  const freebuff = me?.capabilities.auth === 'freebuff'
+  const steps = [
+    { label: 'Pedido enviado', detail: 'Com registro funcional e escola informados.' },
+    { label: 'Autorização por e-mail', detail: 'O administrador recebe o link de aprovação.' },
+    { label: 'Painel liberado', detail: 'Aqui entram as turmas e o acompanhamento.' },
+  ]
+
+  return (
+    <div className="flex min-h-screen flex-col bg-bg">
+      <header className="flex h-16 items-center px-5 sm:px-8">
+        <Logo />
+      </header>
+      <main className="mx-auto flex w-full max-w-[560px] flex-1 flex-col justify-center px-5 pb-16 sm:px-8">
+        <span className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent">
+          <Mail className="size-6" />
+        </span>
+        <h1 className="mt-4 text-[26px] font-bold tracking-[-0.02em]">Aguardando autorização</h1>
+        <p className="mt-2 text-[14.5px] leading-relaxed text-muted">
+          Seu pedido de <strong className="font-medium text-fg">conta de professor</strong> foi registrado
+          {me?.registry ? <> (registro <span className="whitespace-nowrap">{me.registry}</span>)</> : null}. Enviamos um e-mail com o link de
+          autorização para o administrador da BrainUp — o painel da turma abre assim que ele aprovar.
+        </p>
+        <p className="mt-2 text-[13px] text-faint">Confira também a caixa de spam: a autorização costuma chegar em minutos.</p>
+
+        <ol className="mt-5 flex flex-col gap-2">
+          {steps.map((step, i) => (
+            <li key={step.label} className="flex items-start gap-3 rounded-card bg-surface p-4 shadow-card">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-[12px] font-bold text-white">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-medium">{step.label}</span>
+                <span className="block text-[12.5px] text-muted">{step.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            Já foi autorizado — atualizar
+          </Button>
+          {freebuff && (
+            <form method="post" action="/auth/freebuff/signout">
+              <input type="hidden" name="returnTo" value="/" />
+              <Button type="submit" variant="secondary">
+                Sair
+              </Button>
+            </form>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}
+
 export function TeacherHome() {
   const { data: students, isLoading } = useTeacherStudents()
   const { data: classes } = useTeacherClasses()
@@ -311,6 +371,34 @@ function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
 
   const classOptions = classes?.items ?? []
   const taskItems = tasks?.items ?? []
+
+  // Baralho da turma: escolher turma + baralho para publicar, e ver o que já
+  // foi publicado (o aluno importa do lado dele, em Cartões).
+  const [deckClassId, setDeckClassId] = useState('')
+  const [deckId, setDeckId] = useState('')
+  const myDecks = useDecks()
+  const published = useQuery({
+    queryKey: ['teacherClassDecks', deckClassId],
+    queryFn: () => api<{ items: ClassDeck[] }>(`/teacher/classes/${deckClassId}/decks`),
+    enabled: Boolean(deckClassId),
+    staleTime: 15_000,
+  })
+  const publish = useApiMutation(
+    () => api<{ ok: boolean }>(`/teacher/classes/${deckClassId}/decks`, { method: 'POST', json: { deckId } }),
+    ['teacherClassDecks'],
+    {
+      onSuccess: () => {
+        toast('Baralho publicado — os alunos veem em Cartões')
+        setDeckId('')
+      },
+    },
+  )
+  const unpublish = useApiMutation(
+    (id: string) => api<{ ok: boolean }>(`/teacher/classes/${deckClassId}/decks/${id}`, { method: 'DELETE' }),
+    ['teacherClassDecks'],
+    { onSuccess: () => toast('Baralho retirado da turma') },
+  )
+  const publishedItems = published.data?.items ?? []
   const inactive = items.filter((s) => !s.lastSeenAt || Date.now() - s.lastSeenAt > 3 * 86_400_000)
 
   return (
@@ -431,6 +519,74 @@ function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
             </li>
           ))}
           {taskItems.length === 0 && <li className="text-[13px] text-muted">Nenhuma tarefa criada ainda.</li>}
+        </ul>
+      </div>
+
+      <div className="rounded-card bg-surface p-4 shadow-card">
+        <h2 className="text-[14px] font-semibold">Baralhos da turma 📚</h2>
+        <p className="mt-1 text-[12.5px] text-muted">
+          Publique um baralho seu: cada aluno importa para os próprios cartões e já pode estudar. Publicar tira uma cópia
+          do momento — mexer no baralho original depois não muda o que já foi publicado.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label="Turma">
+            <Select value={deckClassId} onChange={(e) => setDeckClassId(e.target.value)}>
+              <option value="">Escolha a turma</option>
+              {classOptions.map((klass) => (
+                <option key={klass.id} value={klass.id}>
+                  {klass.className}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Baralho">
+            <Select value={deckId} onChange={(e) => setDeckId(e.target.value)} disabled={!deckClassId}>
+              <option value="">Escolha o baralho</option>
+              {(myDecks.data?.items ?? []).map((deck) => (
+                <option key={deck.id} value={deck.id}>
+                  {deck.title} ({deck.cardCount} cartões)
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+          <span className="text-[12px] text-faint">
+            {deckClassId ? `${publishedItems.length} baralho(s) publicado(s) nesta turma` : 'Escolha a turma para publicar'}
+          </span>
+          <Button variant="primary" disabled={!deckClassId || !deckId || publish.isPending} onClick={() => publish.mutate(undefined)}>
+            <Plus className="size-4" />
+            {publish.isPending ? 'Publicando…' : 'Publicar para a turma'}
+          </Button>
+        </div>
+        {publish.error && <p className="mt-2 text-[13px] text-danger">{publish.error.message}</p>}
+
+        <ul className="mt-4 flex flex-col gap-2">
+          {publishedItems.map((deck) => (
+            <li key={deck.id} className="flex items-center gap-3 rounded-tile bg-surface-2 px-3 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] font-medium">{deck.title}</span>
+                <span className="text-[11.5px] text-faint">
+                  {deck.cardCount} cartão(es)
+                  {deck.interest ? ` · ${deck.interest}` : ''} · publicado em{' '}
+                  {new Date(deck.createdAt).toLocaleDateString('pt-BR')}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => unpublish.mutate(deck.id)}
+                className="grid size-8 shrink-0 place-items-center rounded-tile border border-line-strong bg-surface text-muted transition-colors hover:border-danger hover:text-danger"
+                aria-label="Retirar da turma"
+                title="Retirar da turma"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </li>
+          ))}
+          {deckClassId && published.isLoading && <li className="text-[13px] text-muted">Carregando…</li>}
+          {deckClassId && !published.isLoading && publishedItems.length === 0 && (
+            <li className="text-[13px] text-muted">Nenhum baralho publicado nesta turma ainda.</li>
+          )}
         </ul>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
-import { id, now, streakWithShield, studyDaysSql } from '../db'
+import { id, now, streakWithShield, studyDaysSql, type StudyDaysRange } from '../db'
 import type { AppContext } from '../env'
 import { assignmentStatus, SCHOOL_YEARS, type Assignment, type AssignmentStatus, type ClassStudentDetail, type ClassStudentSummary, type MonthlyReport, type MonthlyReportItem, type MonthlyReportTotals, type SchoolYear, type TeacherClass } from '../../shared/types'
 
@@ -10,10 +10,19 @@ export const teacher = new Hono<AppContext>()
 // Tarefas da turma: o professor cria com prazo opcional; o aluno marca como
 // concluída. Guardadas por turma — os dados dos alunos continuam intactos.
 
-/** Só contas com papel de professor passam; alunos recebem 403 em tudo. */
+/** Só contas com papel de professor passam; alunos recebem 403 em tudo.
+ *  Conta criada e ainda sem autorização também fica de fora: o painel só
+ *  abre depois que o link do e-mail de autorização é usado. */
 teacher.use('*', async (c, next) => {
-  const row = await c.get('db').prepare(`SELECT role FROM profile WHERE owner_sub = ?`).bind(c.get('user').sub).first<{ role: string }>()
+  const row = await c
+    .get('db')
+    .prepare(`SELECT role, teacher_pending FROM profile WHERE owner_sub = ?`)
+    .bind(c.get('user').sub)
+    .first<{ role: string; teacher_pending: number | null }>()
   if (row?.role !== 'teacher') return c.json({ error: 'forbidden', message: 'Área restrita a professores.' }, 403)
+  if (Number(row.teacher_pending ?? 0) === 1) {
+    return c.json({ error: 'teacher_pending', message: 'Conta de professor aguardando autorização por e-mail.' }, 403)
+  }
   await next()
 })
 
@@ -83,7 +92,11 @@ async function linkedStudents(
 
 /** Acompanhamento diário de um aluno: dias de estudo, dias com lista de livros,
  *  simulados (%) e tarefas da turma. Tudo calculado aqui — nenhum dado novo é
- *  gravado, são as tabelas que já existem lidas por outro ângulo. */
+ *  gravado, são as tabelas que já existem lidas por outro ângulo.
+ *
+ *  Dias e listas vêm na janela de 7 dias (chegam prontos de `dayRows`), igual
+ *  ao boletim da família — as duas telas passam a contar o mesmo. Simulados
+ *  (%) continuam de todo o tempo, porque é recorde, não frequência. */
 interface FollowUp {
   days: number
   booksDays: number
@@ -115,7 +128,9 @@ async function followUp(
   const ph = placeholders(subs.length)
   const classIds = [...new Set([...classOf.values()].map((k) => k.id))]
   const [bookRows, mockRows, assignRows] = await db.batch([
-    db.prepare(`SELECT owner_sub, day FROM book_picks WHERE owner_sub IN (${ph}) AND day <= ?`).bind(...subs, today),
+    db
+      .prepare(`SELECT owner_sub, day FROM book_picks WHERE owner_sub IN (${ph}) AND day >= ? AND day <= ?`)
+      .bind(...subs, weekAgoDay(), today),
     db
       .prepare(`SELECT owner_sub, day, correct, total FROM mock_scores WHERE owner_sub IN (${ph}) AND day <= ? ORDER BY created_at DESC LIMIT 400`)
       .bind(...subs, today),
@@ -172,27 +187,54 @@ function taskCounts(tasks: FollowUp['tasks']) {
 }
 
 /** Todos os dias com atividade do aluno (régua única do app: desafio,
- *  sessão, extras, simulado e redação), por aluno. */
-function activityDayRows(db: D1Database, subs: string[]) {
-  const { sql, params } = studyDaysSql(subs)
+ *  sessão, extras, simulado e redação), por aluno. Sem janela serve para a
+ *  sequência; com janela, é o que o acompanhamento mostra (7 dias, igual à
+ *  família — assim as duas telas contam o mesmo). */
+function activityDayRows(db: D1Database, subs: string[], range?: StudyDaysRange) {
+  const { sql, params } = studyDaysSql(subs, range)
   return db.prepare(`SELECT owner_sub, day FROM (${sql})`).bind(...params)
 }
 
-/** Último acesso (sessão, desafio, jogo, extra, simulado ou redação), por aluno. */
+/** Janela dos últimos 7 dias — mesma régua do boletim da família. */
+function last7(): StudyDaysRange {
+  const ms = now() - 7 * 86_400_000
+  return { since: { day: new Date(ms).toISOString().slice(0, 10), ms } }
+}
+
+/** Primeiro dia da janela de 7 dias (para filtrar coluna `day` direto). */
+function weekAgoDay(): string {
+  return new Date(now() - 7 * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** Tabelas que contam como "último acesso": sessão, desafio, jogo, extra,
+ *  simulado e redação. */
+const SEEN_SOURCES = ['sessions', 'activity_scores', 'play_logs', 'extra_scores', 'mock_scores', 'essays'] as const
+
+/** Último acesso (sessão, desafio, jogo, extra, simulado ou redação), por
+ *  aluno — UMA consulta simples por fonte, para o batch.
+ *
+ *  O D1 recusa mais de 5 blocos num mesmo compound SELECT (SQLITE_ERROR
+ *  "too many terms in compound SELECT"), então não dá para juntar as seis
+ *  fontes com UNION ALL: quem chama espalha estas frases no batch e junta com
+ *  `seenFrom`. */
 function lastSeenRows(db: D1Database, subs: string[]) {
   const ph = placeholders(subs.length)
-  return db
-    .prepare(
-      `SELECT owner_sub, MAX(t) AS t FROM (
-        SELECT owner_sub, MAX(created_at) AS t FROM sessions WHERE owner_sub IN (${ph}) GROUP BY owner_sub
-        UNION ALL SELECT owner_sub, MAX(created_at) FROM activity_scores WHERE owner_sub IN (${ph}) GROUP BY owner_sub
-        UNION ALL SELECT owner_sub, MAX(created_at) FROM play_logs WHERE owner_sub IN (${ph}) GROUP BY owner_sub
-        UNION ALL SELECT owner_sub, MAX(created_at) FROM extra_scores WHERE owner_sub IN (${ph}) GROUP BY owner_sub
-        UNION ALL SELECT owner_sub, MAX(created_at) FROM mock_scores WHERE owner_sub IN (${ph}) GROUP BY owner_sub
-        UNION ALL SELECT owner_sub, MAX(created_at) FROM essays WHERE owner_sub IN (${ph}) GROUP BY owner_sub
-      ) GROUP BY owner_sub`,
-    )
-    .bind(...subs, ...subs, ...subs, ...subs, ...subs, ...subs)
+  return SEEN_SOURCES.map((table) =>
+    db.prepare(`SELECT owner_sub, MAX(created_at) AS t FROM ${table} WHERE owner_sub IN (${ph}) GROUP BY owner_sub`).bind(...subs),
+  )
+}
+
+/** Junta os resultados de `lastSeenRows` em dono → maior timestamp. */
+function seenFrom(results: { results: unknown[] }[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const result of results) {
+    for (const raw of result.results) {
+      const row = raw as { owner_sub: string; t: number | null }
+      const t = Number(row.t ?? 0)
+      if (Number.isFinite(t) && t > (out.get(row.owner_sub) ?? 0)) out.set(row.owner_sub, t)
+    }
+  }
+  return out
 }
 
 /** As turmas do professor, com o código e quantos alunos já entraram. */
@@ -273,6 +315,85 @@ teacher.post('/classes', async (c) => {
   return c.json({ error: 'bad_request', message: 'Não consegui gerar um código único. Tente de novo.' }, 500)
 })
 
+/* ---------------- Baralhos da turma: publicar para os alunos ---------------- */
+
+/** Snapshot de um baralho publicado na turma (o que o aluno vai importar). */
+type ClassDeckRow = { id: string; title: string; description: string | null; interest: string | null; cards: string; created_at: number }
+
+const mapClassDeck = (row: ClassDeckRow) => ({
+  id: row.id,
+  title: row.title,
+  description: row.description,
+  interest: row.interest,
+  cardCount: (JSON.parse(row.cards) as unknown[]).length,
+  createdAt: Number(row.created_at),
+})
+
+/** Baralhos já publicados numa turma (título, interesse e nº de cartões). */
+teacher.get('/classes/:id/decks', async (c) => {
+  const db = c.get('db')
+  const classId = c.req.param('id')
+  const owned = await db.prepare(`SELECT id FROM classes WHERE id = ? AND owner_sub = ?`).bind(classId, c.get('user').sub).first()
+  if (!owned) return c.json({ error: 'not_found', message: 'Turma não encontrada.' }, 404)
+  const rows = await db
+    .prepare(`SELECT id, title, description, interest, cards, created_at FROM class_decks WHERE class_id = ? ORDER BY created_at DESC`)
+    .bind(classId)
+    .all<ClassDeckRow>()
+  return privateJson(c, { items: rows.results.map(mapClassDeck) })
+})
+
+/** Publica um baralho seu para a turma. É um snapshot: mudanças depois no
+ *  baralho original não alteram o que já foi publicado (e republicar o mesmo
+ *  baralho devolve o que já existe, sem duplicar). */
+teacher.post('/classes/:id/decks', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const classId = c.req.param('id')
+  const input = await c.req.json<{ deckId?: unknown }>().catch(() => ({}) as { deckId?: unknown })
+  const deckId = typeof input.deckId === 'string' ? input.deckId.slice(0, 64) : ''
+  if (!deckId) return c.json({ error: 'bad_request', message: 'Escolha o baralho que quer publicar.' }, 400)
+  const owned = await db.prepare(`SELECT id FROM classes WHERE id = ? AND owner_sub = ?`).bind(classId, owner).first()
+  if (!owned) return c.json({ error: 'not_found', message: 'Turma não encontrada.' }, 404)
+
+  const existing = await db
+    .prepare(`SELECT id, title, description, interest, cards, created_at FROM class_decks WHERE class_id = ? AND source_deck_id = ?`)
+    .bind(classId, deckId)
+    .first<ClassDeckRow>()
+  if (existing) return privateJson(c, { ok: true, deck: mapClassDeck(existing), already: true })
+
+  const [deck, cards, interestRow] = await db.batch([
+    db.prepare(`SELECT title, description FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId),
+    db.prepare(`SELECT term, definition FROM cards WHERE owner_sub = ? AND deck_id = ? ORDER BY position ASC, created_at ASC`).bind(owner, deckId),
+    db.prepare(`SELECT interest FROM deck_interests WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
+  ])
+  const row = deck.results[0] as { title: string; description: string | null } | undefined
+  if (!row) return c.json({ error: 'not_found', message: 'Baralho não encontrado.' }, 404)
+  // Teto defensivo: um baralho publicado é para estudo, não para copiar base inteira.
+  const snapshot = (cards.results as { term: string; definition: string }[]).slice(0, 500)
+  const interest = (interestRow.results[0] as { interest: string } | undefined)?.interest ?? null
+  const publishedId = id()
+  const t = now()
+  await db
+    .prepare(
+      `INSERT INTO class_decks (id, class_id, teacher_sub, source_deck_id, title, description, interest, cards, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(publishedId, classId, owner, deckId, row.title, row.description, interest, JSON.stringify(snapshot), t)
+    .run()
+  return privateJson(c, { ok: true, deck: { id: publishedId, title: row.title, description: row.description, interest, cardCount: snapshot.length, createdAt: t }, already: false }, 201)
+})
+
+/** Retira o baralho da turma (os alunos que já importaram ficam com a cópia). */
+teacher.delete('/classes/:id/decks/:deckId', async (c) => {
+  const db = c.get('db')
+  const classId = c.req.param('id')
+  const deckId = c.req.param('deckId')
+  const owned = await db.prepare(`SELECT id FROM classes WHERE id = ? AND owner_sub = ?`).bind(classId, c.get('user').sub).first()
+  if (!owned) return c.json({ error: 'not_found', message: 'Turma não encontrada.' }, 404)
+  await db.prepare(`DELETE FROM class_decks WHERE id = ? AND class_id = ?`).bind(deckId, classId).run()
+  return privateJson(c, { ok: true })
+})
+
 /** Remove a turma (e o vínculo dos alunos com ela — os dados dos alunos ficam). */
 teacher.delete('/classes/:id', async (c) => {
   const db = c.get('db')
@@ -280,6 +401,7 @@ teacher.delete('/classes/:id', async (c) => {
   const owned = await db.prepare(`SELECT id FROM classes WHERE id = ? AND owner_sub = ?`).bind(classId, c.get('user').sub).first()
   if (!owned) return c.json({ error: 'not_found', message: 'Turma não encontrada.' }, 404)
   await db.prepare(`DELETE FROM class_members WHERE class_id = ?`).bind(classId).run()
+  await db.prepare(`DELETE FROM class_decks WHERE class_id = ?`).bind(classId).run()
   await db.prepare(`DELETE FROM classes WHERE id = ?`).bind(classId).run()
   return privateJson(c, { ok: true })
 })
@@ -292,11 +414,12 @@ teacher.get('/students', async (c) => {
   if (subs.length === 0) return privateJson(c, { items: [] as ClassStudentSummary[] })
 
   const ph = placeholders(subs.length)
-  const [users, sessionCounts, dayRows, seenRows] = await db.batch([
+  const [users, sessionCounts, dayRows, weekRows, ...seenResults] = await db.batch([
     db.prepare(`SELECT owner_sub, display_name FROM users WHERE owner_sub IN (${ph})`).bind(...subs),
     db.prepare(`SELECT owner_sub, COUNT(*) AS n FROM sessions WHERE owner_sub IN (${ph}) GROUP BY owner_sub`).bind(...subs),
     activityDayRows(db, subs),
-    lastSeenRows(db, subs),
+    activityDayRows(db, subs, last7()),
+    ...lastSeenRows(db, subs),
   ])
 
   const sessionsBy = new Map((sessionCounts.results as { owner_sub: string; n: number }[]).map((r) => [r.owner_sub, Number(r.n)]))
@@ -305,10 +428,10 @@ teacher.get('/students', async (c) => {
     if (!daysBy.has(row.owner_sub)) daysBy.set(row.owner_sub, new Set())
     daysBy.get(row.owner_sub)!.add(row.day)
   }
-  const seenBy = new Map((seenRows.results as { owner_sub: string; t: number }[]).map((r) => [r.owner_sub, Number(r.t)]))
+  const seenBy = seenFrom(seenResults)
 
   // Acompanhamento diário: dias de estudo, leituras, simulados e tarefas.
-  const tracked = await followUp(db, classOf, dayRows.results as { owner_sub: string; day: string }[], todayKey())
+  const tracked = await followUp(db, classOf, weekRows.results as { owner_sub: string; day: string }[], todayKey())
 
   const items: ClassStudentSummary[] = []
   for (const row of users.results as { owner_sub: string; display_name: string | null }[]) {
@@ -544,7 +667,7 @@ teacher.get('/students/:sub', async (c) => {
   const { subs, classOf } = await linkedStudents(db, owner)
   if (!subs.includes(sub)) return c.json({ error: 'not_found', message: 'Aluno não vinculado à sua turma.' }, 404)
 
-  const [userRow, profileRow, interestRows, difficultyRows, totals, mastered, cards, challenges, extras, goals, dayRows, seenRows, noteRow] = await db.batch([
+  const [userRow, profileRow, interestRows, difficultyRows, totals, mastered, cards, challenges, extras, goals, dayRows, weekRows, noteRow, ...seenResults] = await db.batch([
     db.prepare(`SELECT display_name FROM users WHERE owner_sub = ?`).bind(sub),
     db.prepare(`SELECT schoolYear FROM profile WHERE owner_sub = ?`).bind(sub),
     db.prepare(`SELECT interest FROM interests WHERE owner_sub = ? ORDER BY created_at`).bind(sub),
@@ -556,11 +679,14 @@ teacher.get('/students/:sub', async (c) => {
     db.prepare(`SELECT COUNT(*) AS n FROM extra_scores WHERE owner_sub = ?`).bind(sub),
     db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN completed THEN 1 ELSE 0 END), 0) AS done FROM goals WHERE owner_sub = ?`).bind(sub),
     activityDayRows(db, [sub]),
-    lastSeenRows(db, [sub]),
+    activityDayRows(db, [sub], last7()),
     db.prepare(`SELECT note FROM student_notes WHERE teacher_sub = ? AND owner_sub = ?`).bind(owner, sub),
+    ...lastSeenRows(db, [sub]),
   ])
 
-  const track = (await followUp(db, new Map([[sub, classOf.get(sub)!]]), dayRows.results as { owner_sub: string; day: string }[], todayKey())).get(sub)!
+  // A tela segue a mesma janela de 7 dias da lista; `dayRows` (sem janela)
+  // continua alimentando a sequência, que é de todo o tempo.
+  const track = (await followUp(db, new Map([[sub, classOf.get(sub)!]]), weekRows.results as { owner_sub: string; day: string }[], todayKey())).get(sub)!
   const schoolYearRaw = (profileRow.results[0] as { schoolYear: string | null } | undefined)?.schoolYear ?? null
   const schoolYear = ((SCHOOL_YEARS as readonly { id: string }[]).some((y) => y.id === schoolYearRaw) ? schoolYearRaw : null) as SchoolYear | null
   const challengeRow = (challenges.results[0] as { n: number; c: number; t: number } | undefined) ?? { n: 0, c: 0, t: 0 }
@@ -585,7 +711,7 @@ teacher.get('/students/:sub', async (c) => {
     schoolYear,
     interests: (interestRows.results as { interest: string }[]).map((r) => r.interest),
     difficulties: (difficultyRows.results as { subject: string }[]).map((r) => r.subject),
-    lastSeenAt: (seenRows.results[0] as { t: number } | undefined)?.t ? Number((seenRows.results[0] as { t: number }).t) : null,
+    lastSeenAt: seenFrom(seenResults).get(sub) ?? null,
     days: track.days,
     books: { days: track.booksDays, last: track.booksLast },
     mock: track.mockAttempts > 0 ? { best: track.mockBest ?? 0, last: track.mockLast ?? 0, attempts: track.mockAttempts } : null,

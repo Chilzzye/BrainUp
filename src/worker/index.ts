@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 
-import { authMode, getAuth, requireUser } from './auth'
+import { appOrigin, authMode, getAuth, requireUser } from './auth'
 import { hasAi } from './aiClient'
-import { ensureSchema, requireDb, resetAllAccountsOnce } from './db'
+import { approvalPage } from './approval'
+import { ensureSchema, now, requireDb, resetAllAccountsOnce } from './db'
 import type { AppContext, Env } from './env'
 import { account } from './routes/account'
 import { activities } from './routes/activities'
@@ -36,6 +37,39 @@ app.get('/api/auth/status', async (c) => {
   })
 })
 app.get('/api/health', (c) => c.json({ ok: true }))
+
+// Autorização de conta de professor: o link clicável que vem no e-mail, por
+// isso público (sem sessão) e protegido pelo token de uso único. Fica fora do
+// router autenticado de propósito — quem clica não tem sessão aberta.
+app.get('/api/teacher/approve', requireDb, async (c) => {
+  c.header('Cache-Control', 'no-store')
+  const token = (c.req.query('token') ?? '').trim()
+  const row = token
+    ? await c.get('db').prepare(`SELECT owner_sub FROM profile WHERE teacher_token = ? AND teacher_pending = 1`).bind(token).first<{ owner_sub: string }>()
+    : null
+  if (!row) {
+    return c.html(
+      approvalPage('Link inválido ou já usado', [
+        'Este link de autorização não existe mais — ele vale uma única vez.',
+        'Se ainda precisar liberar a conta de professor, peça para gerar um pedido novo: ao criar a conta, um e-mail novo é enviado.',
+      ]),
+      404,
+    )
+  }
+  await c
+    .get('db')
+    .prepare(`UPDATE profile SET teacher_pending = 0, teacher_token = NULL, updated_at = ? WHERE owner_sub = ?`)
+    .bind(now(), row.owner_sub)
+    .run()
+  console.log(`approval: conta de professor autorizada (${row.owner_sub})`)
+  const origin = appOrigin(c.env, c.req.raw)
+  return c.html(
+    approvalPage('Conta de professor autorizada ✅', [
+      'O painel da turma foi liberado para esta conta.',
+      'Quem pediu já pode entrar na BrainUp e usar o painel normalmente.',
+    ], { href: origin, label: 'Abrir a BrainUp' }),
+  )
+})
 
 const api = new Hono<AppContext>()
 api.use('*', requireUser, requireDb)

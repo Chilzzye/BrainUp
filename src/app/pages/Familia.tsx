@@ -1,13 +1,13 @@
-import { Copy, HeartHandshake, Link2, X } from 'lucide-react'
+import { Copy, HeartHandshake, Link2, Printer, X } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { useWeeklySummary } from '../components/FamilySummary'
-import { Button, Card, Skeleton, Spinner, useToast } from '../components/ui'
+import { Button, Card, Dialog, Skeleton, Spinner, useToast } from '../components/ui'
 import { api, useApiMutation, useAssignments, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
 import { relativeTime } from '../lib/format'
-import type { Assignment, FamilyStudent, FamilyWeek, HouseholdWeek } from '../../shared/types'
+import type { Assignment, FamilyStudent, FamilyWeek, FamilyWeekTrend, HouseholdWeek } from '../../shared/types'
 
 const STATUS_LABEL = { pendente: 'Pendente', atrasada: 'Atrasada', concluida: 'Feita' } as const
 
@@ -54,6 +54,178 @@ function WeekTiles({ stats }: { stats: FamilyWeek | null }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Folha do boletim: o mesmo resumo em papel — imprime ou guarda como PDF.
+ *  Só ela vai para a impressão (`.print-sheet` no CSS global). */
+function BulletinSheet({
+  open,
+  onClose,
+  summary,
+  stats,
+  tasks,
+  name,
+}: {
+  open: boolean
+  onClose: () => void
+  summary: string | null
+  stats: FamilyWeek | null
+  tasks: Assignment[]
+  name: string
+}) {
+  const counts = statusCounts(tasks)
+  const fmt = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  // Mesma janela do boletim: de `agora - 7 dias` até hoje (igual à régua do
+  // servidor), senão a folha imprimiria um período que não é o dos números.
+  const period = `${fmt(new Date(Date.now() - 7 * 86_400_000))} a ${fmt(new Date())}`
+  const rows = [
+    { label: 'Dias de estudo', value: String(stats?.days ?? 0) },
+    { label: 'Minutos', value: String(stats?.minutes ?? 0) },
+    { label: 'Acertos', value: `${stats?.correct ?? 0}/${stats?.total ?? 0}` },
+    { label: 'Listas de leitura', value: String(stats?.books ?? 0) },
+    { label: 'Cartões dominados', value: String(stats?.mastered ?? 0) },
+  ]
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Folha do boletim"
+      description="Pronta para imprimir ou guardar como PDF."
+      width={560}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Fechar
+          </Button>
+          <Button variant="primary" onClick={() => window.print()}>
+            <Printer className="size-4" />
+            Imprimir
+          </Button>
+        </>
+      }
+    >
+      <div className="print-sheet rounded-tile border border-line bg-white p-6 text-[13px] leading-relaxed">
+        <div className="flex items-start justify-between gap-3 border-b border-[#dcdcdc] pb-3">
+          <div>
+            <p className="text-[17px] font-bold tracking-tight text-[#111]">BrainUp — boletim da semana</p>
+            <p className="mt-0.5 text-[12px] text-[#555]">
+              {name ? `${name} · ` : ''}
+              {period}
+            </p>
+          </div>
+          <img src="/logo.png" alt="BrainUp" className="h-10 w-10 shrink-0" />
+        </div>
+
+        {summary && <p className="mt-3 text-[13px] leading-relaxed text-[#222]">{summary}</p>}
+
+        <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {rows.map((row) => (
+            <li key={row.label} className="rounded-tile border border-[#e2e2e2] px-3 py-2 text-center">
+              <p className="text-[20px] font-bold tabular-nums leading-none text-[#111]">{row.value}</p>
+              <p className="mt-1 text-[11px] text-[#555]">{row.label}</p>
+            </li>
+          ))}
+        </ul>
+
+        <p className="mt-4 text-[12.5px] font-semibold text-[#111]">Tarefas da turma</p>
+        <p className="text-[12.5px] text-[#555]">
+          {counts.done} feita(s) · {counts.pending} pendente(s) · {counts.late} atrasada(s)
+        </p>
+        {tasks.length > 0 && (
+          <ul className="mt-1.5 list-disc pl-5 text-[12.5px] text-[#333]">
+            {tasks.slice(0, 8).map((task) => (
+              <li key={task.id}>
+                {task.title} — {STATUS_LABEL[task.status]}
+                {task.dueDay ? ` (prazo ${new Date(`${task.dueDay}T12:00:00`).toLocaleDateString('pt-BR')})` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <p className="mt-4 border-t border-[#dcdcdc] pt-2 text-[11px] text-[#777]">
+          Gerado em {new Date().toLocaleDateString('pt-BR')} · BrainUp
+        </p>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Evolução do responsável: as últimas janelas de 7 dias em barras (dias de
+ *  estudo) e numa tabela — a mesma régua do boletim, semana por semana. */
+function WeekTrend({ items }: { items: FamilyWeekTrend[] }) {
+  const oldestFirst = [...items].reverse()
+  const max = Math.max(1, ...items.map((week) => week.days))
+  return (
+    <Card className="mt-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[14px] font-semibold">Evolução 📈</h2>
+        <span className="text-[12px] text-faint">últimas {items.length} janelas de 7 dias</span>
+      </div>
+      <p className="mt-1 text-[12.5px] text-faint">
+        Barra mais alta = mais dias de estudo naquele período. A primeira linha é a semana que o boletim mostra.
+      </p>
+      <ul className="mt-4 flex h-28 items-end gap-1.5">
+        {oldestFirst.map((week) => (
+          <li
+            key={week.week}
+            className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+            title={`${week.label}: ${week.days} dia(s), ${week.minutes} min, ${week.correct}/${week.total} acertos`}
+          >
+            <span className="text-[11px] font-semibold tabular-nums text-muted">{week.days}</span>
+            <span
+              className={cx(
+                'w-full rounded-t-[4px]',
+                week.days === 0 ? 'h-[3px] bg-surface-2' : week.current ? 'bg-accent' : 'bg-accent opacity-55',
+              )}
+              style={{ height: week.days === 0 ? undefined : `${Math.max(6, Math.round((week.days / max) * 72))}px` }}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1.5 flex gap-1.5">
+        {oldestFirst.map((week) => (
+          <p
+            key={week.week}
+            className={cx('flex-1 text-center text-[10px] tabular-nums', week.current ? 'font-semibold text-muted' : 'text-faint')}
+          >
+            {week.label.slice(0, 5)}
+          </p>
+        ))}
+      </div>
+
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-faint">
+              <th className="py-1.5 font-medium">Período</th>
+              <th className="py-1.5 text-right font-medium">Dias</th>
+              <th className="py-1.5 text-right font-medium">Min</th>
+              <th className="py-1.5 text-right font-medium">Desafios</th>
+              <th className="py-1.5 text-right font-medium">Acertos</th>
+              <th className="py-1.5 text-right font-medium">Listas</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((week) => (
+              <tr key={week.week} className={cx('border-b border-line/60', week.current && 'font-semibold')}>
+                <td className="py-1.5">
+                  {week.label}
+                  {week.current && <span className="ml-1 text-[11px] font-medium text-accent">· atual</span>}
+                </td>
+                <td className="py-1.5 text-right tabular-nums">{week.days}</td>
+                <td className="py-1.5 text-right tabular-nums">{week.minutes}</td>
+                <td className="py-1.5 text-right tabular-nums">{week.challenges}</td>
+                <td className="py-1.5 text-right tabular-nums">
+                  {week.correct}/{week.total}
+                </td>
+                <td className="py-1.5 text-right tabular-nums">{week.books}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   )
 }
 
@@ -114,6 +286,8 @@ function StudentFamilyPage() {
   const toast = useToast()
   const { summary, stats, isLoading, generate } = useWeeklySummary()
   const { data: assignments } = useAssignments()
+  const { data: me } = useMe()
+  const [sheet, setSheet] = useState(false)
   const code = useQuery({
     queryKey: ['family-code'],
     queryFn: () => api<{ code: string }>('/me/family-code'),
@@ -176,6 +350,10 @@ function StudentFamilyPage() {
               <Copy className="size-4" />
               Copiar
             </Button>
+            <Button variant="secondary" onClick={() => setSheet(true)} disabled={!stats}>
+              <Printer className="size-4" />
+              Folha
+            </Button>
             <Button variant="secondary" disabled={generate.isPending} onClick={() => generate.mutate(undefined)}>
               {generate.isPending ? <Spinner className="size-4" /> : null}
               {summary ? 'Gerar de novo' : 'Gerar com IA'}
@@ -194,6 +372,8 @@ function StudentFamilyPage() {
 
       <WeekTiles stats={stats} />
       <TaskList tasks={assignments?.items ?? []} />
+
+      <BulletinSheet open={sheet} onClose={() => setSheet(false)} summary={summary} stats={stats} tasks={assignments?.items ?? []} name={me?.user.name ?? ''} />
 
       <Card className="mt-4 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -229,6 +409,7 @@ function GuardianArea() {
   const toast = useToast()
   const [draft, setDraft] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
+  const [sheet, setSheet] = useState(false)
 
   const students = useQuery({
     queryKey: ['family-students'],
@@ -243,6 +424,14 @@ function GuardianArea() {
     queryFn: () => api<Report>(`/family/report?student=${encodeURIComponent(active ?? '')}`),
     enabled: Boolean(active),
     staleTime: 30_000,
+  })
+
+  // Evolução: as 8 janelas de 7 dias do aluno selecionado (mesma régua do boletim).
+  const history = useQuery({
+    queryKey: ['family-history', active],
+    queryFn: () => api<{ items: FamilyWeekTrend[] }>(`/family/history?student=${encodeURIComponent(active ?? '')}`),
+    enabled: Boolean(active),
+    staleTime: 60_000,
   })
 
   // Semana da casa: só com dois ou mais alunos conectados faz sentido somar.
@@ -407,11 +596,27 @@ function GuardianArea() {
               </div>
             )}
           <Card className="mt-5 p-5">
-            <h2 className="text-[14px] font-semibold">Resumo da semana de {report.data?.student.name}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[14px] font-semibold">Resumo da semana de {report.data?.student.name}</h2>
+              <Button variant="secondary" onClick={() => setSheet(true)} disabled={!report.data}>
+                <Printer className="size-4" />
+                Folha
+              </Button>
+            </div>
             <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{report.data?.summary}</p>
           </Card>
           <WeekTiles stats={report.data?.stats ?? null} />
+          {history.isLoading && <Skeleton className="mt-4 h-[240px] rounded-card" />}
+          {history.data && history.data.items.length > 0 && <WeekTrend items={history.data.items} />}
           <TaskList tasks={report.data?.tasks ?? []} />
+          <BulletinSheet
+            open={sheet}
+            onClose={() => setSheet(false)}
+            summary={report.data?.summary ?? null}
+            stats={report.data?.stats ?? null}
+            tasks={report.data?.tasks ?? []}
+            name={report.data?.student.name ?? ''}
+          />
         </>
       )}
 

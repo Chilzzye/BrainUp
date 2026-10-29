@@ -1,4 +1,5 @@
 import { Eye, Sparkles, Tablet } from 'lucide-react'
+import { Link } from 'react-router'
 
 import { BRAND } from '../../shared/types'
 
@@ -49,6 +50,14 @@ export function About() {
           </section>
         ))}
       </div>
+
+      <p className="mt-6 text-[13.5px] text-muted">
+        Transparência com dados:{' '}
+        <Link to="/privacidade" className="font-medium text-accent underline underline-offset-4">
+          ler a política de privacidade
+        </Link>
+        .
+      </p>
     </div>
   )
 }

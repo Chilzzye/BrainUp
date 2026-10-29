@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { Lock, Moon, Plus, Sun } from 'lucide-react'
 
@@ -120,7 +120,7 @@ export function Settings() {
       setPendingBackup(parsed)
       setConfirm('import')
     } catch {
-      toast('Arquivo inválido: não é um backup do BrainUp')
+      toast('Arquivo inválido: não é um backup da BrainUp')
     }
   }
   const pickTheme = useApiMutation((themeId: string) => api('/me/theme', { method: 'PUT', json: { themeId } }), ['me'], {
@@ -183,6 +183,9 @@ export function Settings() {
   })
   if (!me) return null
   const isTeacher = me.role === 'teacher'
+  // Seções de estudante: só na conta de aluno — professor e responsável não
+  // têm turma própria, perfil de estudo nem biblioteca para limpar.
+  const isStudent = me.role === 'student'
   const yearInfo = SCHOOL_YEARS.find((y) => y.id === me.schoolYear)
   // Identification is select-only (no free typing): the saved value stays as
   // its own option so older accounts never lose what they already had.
@@ -228,7 +231,7 @@ export function Settings() {
         )}
       </section>
 
-      {!isTeacher && (
+      {isStudent && (
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Sua turma</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">Entrou na turma do professor pelo código? Aqui dá para ver e sair. Quem tem a mesma escola e turma na identificação já aparece no painel do professor automaticamente.</p>
@@ -278,7 +281,7 @@ export function Settings() {
       </section>
       )}
 
-      {!isTeacher && (
+      {isStudent && (
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Identificação do estudante</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">Sua carteirinha de aluno: preencha como consta na escola. Os dados ficam salvos só nesta conta.</p>
@@ -333,7 +336,7 @@ export function Settings() {
       </section>
       )}
 
-      {!isTeacher && (
+      {isStudent && (
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Seu perfil</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">Ano, interesses e dificuldades alimentam seus baralhos-base, recomendações e o assistente de IA.</p>
@@ -592,7 +595,7 @@ export function Settings() {
         </div>
       </section>
 
-      {!isTeacher && (
+      {isStudent && (
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Status das IAs</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">
@@ -649,7 +652,7 @@ export function Settings() {
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Dados</h2>
         <div className="mt-3 divide-y divide-line rounded-card bg-surface shadow-card">
-          {!isTeacher && (
+          {isStudent && (
           <div className="flex items-center gap-3 p-4">
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px] font-medium">Restaurar baralhos de exemplo</span>
@@ -658,7 +661,7 @@ export function Settings() {
             <Button onClick={() => setConfirm('reset')}>Restaurar</Button>
           </div>
           )}
-          {!isTeacher && (
+          {isStudent && (
           <div className="flex items-center gap-3 p-4">
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px] font-medium">Limpar biblioteca</span>
@@ -704,6 +707,15 @@ export function Settings() {
               Deletar conta
             </Button>
           </div>
+          <Link to="/privacidade" className="flex items-center gap-3 p-4 transition-colors hover:bg-surface-2">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Política de privacidade</span>
+              <span className="block text-[12.5px] text-muted">O que o BrainUp guarda, com quem compartilha e como exercer seus direitos sobre os dados.</span>
+            </span>
+            <span className="inline-flex h-9 shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-[0_1px_1px_rgb(20_20_24/0.04)]">
+              Ler
+            </span>
+          </Link>
         </div>
       </section>
 

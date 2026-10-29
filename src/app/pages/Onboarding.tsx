@@ -107,7 +107,11 @@ export function Onboarding() {
     setMessages((prev) => [...prev, { from: 'user', text: 'Sou professor' }])
     setStep('confirm')
     window.setTimeout(() => {
-      say('Bem-vindo! Para liberar o painel da turma, me diga seu registro funcional e a escola onde você leciona.')
+      say(
+        me?.teacherApproval
+          ? 'Bem-vindo! Me diga seu registro funcional e a escola onde você leciona — depois enviamos um pedido de autorização por e-mail antes de abrir o painel.'
+          : 'Bem-vindo! Para liberar o painel da turma, me diga seu registro funcional e a escola onde você leciona.',
+      )
       setStep('teacher')
     }, 650)
   }
@@ -283,10 +287,16 @@ export function Onboarding() {
               ))}
             </div>
 
+            {me?.teacherApproval && (
+              <p className="mt-4 rounded-tile bg-accent-soft px-3 py-2 text-[12.5px] leading-relaxed text-accent">
+                Ao concluir, enviamos um pedido de autorização por e-mail: o painel da turma abre assim que ele for aprovado.
+              </p>
+            )}
+
             <div className="mt-4 flex items-center justify-between gap-3">
               <span className="text-[12px] text-faint">Seus dados ficam só nesta conta.</span>
               <Button variant="primary" onClick={sendTeacher} disabled={registry.trim().length < 4 || teacherSchool.trim().length < 2}>
-                Abrir meu painel
+                {me?.teacherApproval ? 'Pedir autorização' : 'Abrir meu painel'}
                 <ArrowRight />
               </Button>
             </div>

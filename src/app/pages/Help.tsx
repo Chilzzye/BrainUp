@@ -27,7 +27,20 @@ const TEACHER_TOPICS = [
   { id: 'turmas', label: 'Turmas' },
   { id: 'painel', label: 'Painel' },
   { id: 'tarefas', label: 'Tarefas' },
+  { id: 'baralhos', label: 'Baralhos da turma' },
   { id: 'alertas', label: 'Alertas e CSV' },
+  { id: 'config', label: 'Configurações' },
+  { id: 'privacidade', label: 'Privacidade' },
+] as const
+
+/** O responsável não tem abas de estudo: o guia dele é o acompanhamento —
+ *  código do aluno, boletim da semana, evolução e a folha. */
+const FAMILY_TOPICS = [
+  { id: 'comecar', label: 'Começar' },
+  { id: 'conectar', label: 'Conectar' },
+  { id: 'boletim', label: 'Boletim' },
+  { id: 'evolucao', label: 'Evolução' },
+  { id: 'folha', label: 'Folha' },
   { id: 'config', label: 'Configurações' },
   { id: 'privacidade', label: 'Privacidade' },
 ] as const
@@ -55,10 +68,13 @@ function List({ items }: { items: ReactNode[] }) {
 const Opt = ({ children }: { children: ReactNode }) => <strong className="font-medium text-fg">{children}</strong>
 
 /** O Ajuda é da área: quem está no painel lê o guia do professor, quem está
- *  nas abas de estudo lê o tutorial do aluno. */
+ *  nas abas de estudo lê o tutorial do aluno e quem acompanha pelo código lê
+ *  o guia do responsável. */
 export function Help() {
   const { data: me } = useMe()
-  return me?.role === 'teacher' ? <TeacherHelp /> : <StudentHelp />
+  if (me?.role === 'teacher') return <TeacherHelp />
+  if (me?.role === 'family') return <GuardianHelp />
+  return <StudentHelp />
 }
 
 function StudentHelp() {
@@ -66,7 +82,7 @@ function StudentHelp() {
     <div className="mx-auto max-w-[820px]">
       <h1 className="text-[26px] font-bold tracking-[-0.02em]">Ajuda</h1>
       <p className="mt-1 text-[14.5px] text-muted">
-        Tutorial completo: como funciona o BrainUp e o que cada opção faz. Clique num assunto para pular direto para ele.
+        Tutorial completo: como funciona a BrainUp e o que cada opção faz. Clique num assunto para pular direto para ele.
       </p>
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -225,7 +241,7 @@ function StudentHelp() {
       <Section id="professor" title="Área do professor — painel da turma">
         <List
           items={[
-            'Na criação da conta, quem escolhe "Sou professor" informa o registro funcional e a escola — e cai direto no painel, sem o onboarding de aluno.',
+            'Na criação da conta, quem escolhe "Sou professor" informa o registro funcional e a escola — e vai direto para a área do professor. Quando o app pede autorização, o painel só abre depois do aceite do e-mail.',
             <>
               <Opt>Turmas</Opt>: crie a turma (escola + ano) e receba um <Opt>código de 6 caracteres</Opt> — compartilhe com a turma; dá para ter várias turmas e remover sem apagar os dados dos alunos.
             </>,
@@ -355,8 +371,13 @@ function TeacherHelp() {
           items={[
             <>
               Na criação da conta, quem escolhe <Opt>Sou professor</Opt> informa o <Opt>registro funcional</Opt> (mínimo de
-              4 caracteres) e a escola onde leciona. Não tem pergunta de estudo: a conta cai direto em
-              <span className="whitespace-nowrap"> /professor</span>.
+              4 caracteres) e a escola onde leciona. Não tem pergunta de estudo: a conta vai direto para a área do
+              professor em<span className="whitespace-nowrap"> /professor</span>.
+            </>,
+            <>
+              <Opt>Autorização por e-mail</Opt>: quando o app está configurado para isso, ao concluir sai um pedido para o
+              administrador da BrainUp e a tela <Opt>Aguardando autorização</Opt> fica no lugar do painel — ele abre assim que
+              o link do e-mail for usado (vale uma vez só; confira também o spam).
             </>,
             <>
               O registro fica visível em Configurações → <Opt>Conta</Opt>, no selo “Conta de professor · registro …”.
@@ -439,6 +460,26 @@ function TeacherHelp() {
         />
       </Section>
 
+      <Section id="baralhos" title="Baralhos da turma — publicar para os alunos">
+        <List
+          items={[
+            <>
+              No Painel, o card <Opt>Baralhos da turma 📚</Opt> publica um dos seus baralhos: escolha <Opt>Turma</Opt> e
+              <Opt> Baralho</Opt> e clique em <Opt>Publicar para a turma</Opt>.
+            </>,
+            <>
+              Publicar tira uma <em>cópia do momento</em> (até 500 cartões): mudar o baralho original depois não altera o que
+              já foi publicado, e publicar o mesmo baralho de novo não duplica.
+            </>,
+            <>
+              Do lado do aluno aparece a prateleira <Opt>Baralhos da turma 📚</Opt> em Cartões, com botão <Opt>Adicionar</Opt> —
+              a cópia vira baralho dele (fica como <Opt>Com você</Opt>), pronta para estudar e editar.
+            </>,
+            'O card lista o que já está publicado na turma escolhida, com a data e o botão de retirar; apagar a turma leva os publicados junto.',
+          ]}
+        />
+      </Section>
+
       <Section id="alertas" title="Alertas e exportação">
         <List
           items={[
@@ -450,6 +491,12 @@ function TeacherHelp() {
               <Opt>Exportar CSV da turma</Opt> baixa um arquivo <span className="whitespace-nowrap">alunos-AAAA-MM-DD.csv</span>
               com Aluno, Turma, Sequência (dias), Sessões e Último acesso — separador “;”, abrindo direto no Excel ou no
               Google Sheets. Fica desabilitado enquanto não houver aluno na turma.
+            </>,
+            <>
+              <Opt>Relatório mensal para a coordenação</Opt>: escolha o mês (AAAA-MM) e clique em “Baixar relatório do mês”
+              para receber <span className="whitespace-nowrap">relatorio-AAAA-MM.csv</span> com uma linha por aluno — dias,
+              minutos, desafios com acertos, listas de livros, melhor simulado e tarefas — mais o total da turma. Sem aluno
+              vinculado, avisa que não há o que relatar.
             </>,
           ]}
         />
@@ -467,8 +514,10 @@ function TeacherHelp() {
               custam pontos não aparecem na conta de professor, porque pontos vêm de estudar.
             </>,
             <>
-              <Opt>Dados</Opt>: só o <Opt>Deletar conta</Opt>, que apaga em definitivo tudo desta conta (turmas, tarefas,
-              vínculos, perfil, progresso) e desloga. Não dá para desfazer.
+              <Opt>Dados</Opt>: <Opt>Baixar backup</Opt> (arquivo .json com turmas, tarefas, vínculos e perfil),
+              <Opt> Importar backup</Opt> (substitui os dados desta conta pelos do arquivo) e o <Opt>Deletar conta</Opt>,
+              que apaga em definitivo tudo desta conta (turmas, tarefas, vínculos, perfil, progresso) e desloga. Não dá para
+              desfazer.
             </>,
             'Faltam aqui “Sua turma”, “Identificação do estudante” e “Seu perfil”: são opções do lado do aluno.',
           ]}
@@ -481,6 +530,157 @@ function TeacherHelp() {
             'Você vê o progresso de estudo: sequência, sessões, tempo, desafios, atividades extras, cartões dominados, metas, dias, listas de livros, simulados, tarefas e o perfil de estudo (ano, interesses e dificuldades).',
             'Não vê: e-mail, matrícula, chat com o assistente, pontos, conquistas nem as configurações do aluno. Cada conta vê apenas os próprios dados.',
             'Remover a turma, ou apagar a sua conta, não apaga o que é do aluno.',
+            'Algo estranho? Recarregue a página; se continuar, fale com o administrador do app.',
+          ]}
+        />
+      </Section>
+
+      <p className="mt-6 text-[13px] text-faint">
+        Dúvida que não está nesta página? É só pedir — a gente acrescenta aqui.
+      </p>
+    </div>
+  )
+}
+
+/** Guia do responsável: o código do aluno, o boletim da semana, a evolução e a
+ *  folha — sem nada das abas de estudo, que são do lado do aluno. */
+function GuardianHelp() {
+  return (
+    <div className="mx-auto max-w-[820px]">
+      <h1 className="text-[26px] font-bold tracking-[-0.02em]">Ajuda</h1>
+      <p className="mt-1 text-[14.5px] text-muted">
+        Guia da área do responsável: como conectar o aluno pelo código dele e ler o boletim da semana. Clique num assunto
+        para pular direto para ele.
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {FAMILY_TOPICS.map((topic) => (
+          <a
+            key={topic.id}
+            href={`#${topic.id}`}
+            className="inline-flex h-8 items-center rounded-tile border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-muted transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
+          >
+            {topic.label}
+          </a>
+        ))}
+      </div>
+
+      <p className="mt-3 text-[13px] text-muted">
+        Quer saber mais sobre o app? <Link to="/sobre" className="font-medium text-accent">Sobre a BrainUp</Link>.
+      </p>
+
+      <Section id="comecar" title="Como começar (conta de responsável)">
+        <List
+          items={[
+            <>
+              Na criação da conta, quem escolhe <Opt>Sou responsável</Opt> não responde pergunta de estudo: a conta cai direto
+              em <span className="whitespace-nowrap">/familia</span>, com a navegação <Opt>Acompanhamento</Opt>, <Opt>Ajuda</Opt> e
+              <Opt> Configurações</Opt>.
+            </>,
+            <>
+              É um espaço à parte, no mesmo desenho da área do professor: sem baralhos, sem atividades e sem abas de estudo —
+              aqui você <em>acompanha</em>, não estuda.
+            </>,
+            'Primeiro passo: pedir o código de 6 letras que o aluno gera na aba Família da conta dele e colar aqui embaixo.',
+          ]}
+        />
+      </Section>
+
+      <Section id="conectar" title="Conectar o aluno pelo código">
+        <List
+          items={[
+            <>
+              <Opt>Código do aluno</Opt>: na conta de quem estuda, a aba <Opt>Família</Opt> tem o card “Conectar um
+              responsável” com o código (ex.: <span className="whitespace-nowrap">K7MP2X</span>) e o botão de copiar. Ele é
+              estável — o mesmo código serve para os próximos acessos.
+            </>,
+            <>
+              No card <Opt>Conectar um aluno</Opt> (topo e fim da Acompanhamento) cole o código e clique em <Opt>Conectar</Opt>:
+              aparece o chip com o nome dele e, embaixo, o boletim.
+            </>,
+            <>
+              Vários filhos: cada um gera o próprio código. Os chips ficam no topo — clique no nome para trocar de aluno e no
+              <Opt> X</Opt> para desconectar (só desfaz o vínculo; nada do aluno é apagado).
+            </>,
+            'Se o código não for aceito, confira se é o mesmo que está na conta do aluno — o alfabeto não tem 0/O nem 1/I, justamente para não confundir.',
+          ]}
+        />
+      </Section>
+
+      <Section id="boletim" title="Boletim da semana">
+        <List
+          items={[
+            <>
+              <Opt>Resumo da semana de [nome]</Opt>: um texto corrido com o que a pessoa fez nos últimos 7 dias — é o mesmo
+              resumo que ela vê na aba Família da conta dela.
+            </>,
+            <>
+              Os cinco números da semana: <Opt>Dias de estudo</Opt>, <Opt>Minutos estudados</Opt>, <Opt>Acertos nos
+              desafios</Opt>, <Opt>Listas de leitura</Opt> e <Opt>Cartões dominados</Opt>.
+            </>,
+            <>
+              <Opt>Tarefas da turma 📋</Opt>: as mesmas tarefas que o professor cria no painel, com os selos
+              <Opt> Pendente</Opt>, <Opt>Atrasada</Opt> e <Opt>Feita</Opt> e a contagem no topo.
+            </>,
+            'Aviso de inatividade: se o aluno não estuda há mais de 3 dias, aparece um aviso vermelho com o último acesso; sem nenhuma atividade registrada, ele também aparece.',
+            'Aqui é só leitura: os números vêm do que o aluno fez nos últimos 7 dias — não existe “Gerar com IA” nesta área e nada aqui é cobrança ou nota.',
+          ]}
+        />
+      </Section>
+
+      <Section id="evolucao" title="Evolução e a casa toda">
+        <List
+          items={[
+            <>
+              <Opt>Evolução 📈</Opt>: as últimas oito janelas de 7 dias em barras de dias de estudo e em tabela, com a linha
+              “· atual” — a mesma régua do boletim, então a primeira barra bate número por número com os cinco números acima.
+            </>,
+            <>
+              <Opt>Semana da casa 🏠</Opt> (só com dois ou mais alunos conectados): a soma da casa toda — dias, minutos,
+              acertos e listas — com a linha de cada filho embaixo. Os dias são contados em conjunto: o mesmo dia de dois
+              filhos vale um só.
+            </>,
+          ]}
+        />
+      </Section>
+
+      <Section id="folha" title="Folha do boletim">
+        <List
+          items={[
+            <>
+              O botão <Opt>Folha</Opt> (ao lado do resumo) abre a folha pronta com o período dos últimos 7 dias, o resumo, os
+              números e as tarefas — pensada para imprimir ou guardar como PDF.
+            </>,
+            'Serve para mandar para quem precisar acompanhar (outro responsável, conversa com a escola) sem depender do app aberto.',
+          ]}
+        />
+      </Section>
+
+      <Section id="config" title="Configurações — o que existe na sua conta">
+        <List
+          items={[
+            <>
+              <Opt>Conta</Opt>: nome e e-mail, <Opt>Trocar de conta</Opt> e <Opt>Sair</Opt>.
+            </>,
+            <>
+              <Opt>Aparência</Opt>: modo Claro ou Escuro. <Opt>Tema</Opt>: as paletas de cor da interface.
+            </>,
+            <>
+              <Opt>Dados</Opt>: <Opt>Baixar backup</Opt> (arquivo .json dos dados desta conta), <Opt>Importar backup</Opt> e
+              <Opt> Deletar conta</Opt> — apaga em definitivo a conta de responsável e desloga (o progresso do aluno não é
+              apagado).
+            </>,
+            'O que não existe aqui: “Seu perfil”, “Sua turma” e “Identificação do estudante” — são opções da conta do aluno.',
+          ]}
+        />
+      </Section>
+
+      <Section id="privacidade" title="Privacidade e limites">
+        <List
+          items={[
+            'Cada responsável vê só os alunos que conectou, e os dados continuam sendo do aluno — nada é compartilhado entre contas.',
+            'O professor acompanha a turma no painel dele e não vê quem está conectado a quem.',
+            'Desconectar o aluno, ou apagar a sua conta de responsável, não apaga o progresso dele.',
             'Algo estranho? Recarregue a página; se continuar, fale com o administrador do app.',
           ]}
         />

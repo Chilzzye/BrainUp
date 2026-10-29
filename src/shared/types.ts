@@ -138,6 +138,20 @@ export interface Deck {
   updatedAt: number
 }
 
+/** Baralho publicado pelo professor para a turma (snapshot do baralho dele).
+ *  O aluno vê em Cartões e importa para os próprios baralhos — `imported`
+ *  existe só do lado do aluno. */
+export interface ClassDeck {
+  id: string
+  title: string
+  description: string | null
+  interest: string | null
+  cardCount: number
+  createdAt: number
+  /** Lado do aluno: true quando ele já tem esse baralho. */
+  imported?: boolean
+}
+
 export interface Card {
   id: string
   deckId: string
@@ -172,6 +186,10 @@ export interface Me {
   role: Role
   /** Comprovação digitada na criação da conta de professor (só para professors). */
   registry: string | null
+  /** Conta de professor criada, esperando o aceite do e-mail de autorização. */
+  teacherPending: boolean
+  /** O servidor está pedindo autorização por e-mail para criar conta de professor. */
+  teacherApproval: boolean
   interests: string[]
   /** Free-text favourites added in Settings: games, music, art, shows… */
   extraInterests: string[]
@@ -514,6 +532,24 @@ export interface FamilyWeek {
   books: number
   /** Cartões dominados (mastery >= 80) no total, não só da semana. */
   mastered: number
+}
+
+/** Uma janela de 7 dias no histórico do responsável (GET /family/history):
+ *  a mesma régua do boletim, semana por semana, para ver a evolução. Sem
+ *  `mastered`, que é um total e não tem histórico. */
+export interface FamilyWeekTrend {
+  /** Primeiro dia da janela (YYYY-MM-DD). */
+  week: string
+  /** "28/10 – 03/11" — como a janela aparece na tela. */
+  label: string
+  /** true só na janela corrente (a mesma que o boletim mostra). */
+  current: boolean
+  days: number
+  minutes: number
+  challenges: number
+  correct: number
+  total: number
+  books: number
 }
 
 /** Semana da casa: todos os alunos conectados ao responsável somados.

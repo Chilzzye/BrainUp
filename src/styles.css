@@ -192,3 +192,39 @@ html[data-appearance='dark'][data-contrast='high'] {
 @utility backface-hidden {
   backface-visibility: hidden;
 }
+
+/* --------------------------------- Impressão ---------------------------------
+   Na impressão só a folha do boletim vai para o papel: o resto da tela some
+   e as cores do tema viram preto sobre branco. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-sheet,
+  .print-sheet * {
+    visibility: visible;
+  }
+  .print-sheet {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    background: #fff;
+  }
+  .print-sheet * {
+    color: #111 !important;
+    background: transparent !important;
+    border-color: #ccc !important;
+  }
+  .no-print,
+  .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}

@@ -1,5 +1,6 @@
 import { BookOpen, Plus, Sparkles } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 
 import { DeckCard } from '../components/DeckCard'
@@ -7,8 +8,56 @@ import { PageTabs, usePageTab } from '../components/PageTabs'
 import { Button, Dialog, EmptyState, Field, Input, Select, Skeleton, Textarea, useFieldId, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
-import { INTERESTS, type Deck } from '../../shared/types'
+import { INTERESTS, type ClassDeck, type Deck } from '../../shared/types'
 import { BooksPage } from './Books'
+
+/** Baralhos publicados pelo professor para a turma: o aluno puxa uma cópia
+ *  para os próprios cartões (some quando a turma não tem nada publicado). */
+function ClassDeckShelf() {
+  const toast = useToast()
+  const { data, isLoading } = useQuery({
+    queryKey: ['classDecks'],
+    queryFn: () => api<{ items: ClassDeck[] }>('/study/class-decks'),
+    staleTime: 30_000,
+  })
+  const items = data?.items ?? []
+  const addDeck = useApiMutation(
+    (id: string) => api<{ ok: boolean; already: boolean }>(`/study/class-decks/${id}/import`, { method: 'POST' }),
+    ['decks', 'classDecks'],
+    {
+      onSuccess: (result) => toast(result.already ? 'Você já tem este baralho' : 'Baralho adicionado aos seus cartões'),
+    },
+  )
+  if (isLoading || items.length === 0) return null
+  return (
+    <section className="mt-8 rounded-card bg-surface p-4 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[14px] font-semibold">Baralhos da turma 📚</h2>
+        <span className="text-[12.5px] text-faint">publicados pelo professor</span>
+      </div>
+      <p className="mt-1 text-[12.5px] leading-snug text-muted">
+        Ao adicionar, o baralho vira um baralho seu: você pode estudar, revisar e até editar os cartões.
+      </p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {items.map((deck) => (
+          <li key={deck.id} className="flex items-center justify-between gap-3 rounded-tile bg-surface-2 px-3 py-2.5">
+            <span className="min-w-0">
+              <span className="block truncate text-[13.5px] font-medium">{deck.title}</span>
+              <span className="text-[11.5px] text-faint">
+                {deck.cardCount} cartão(es)
+                {deck.interest ? ` · ${deck.interest}` : ''}
+              </span>
+            </span>
+            <Button variant="secondary" disabled={deck.imported || addDeck.isPending} onClick={() => addDeck.mutate(deck.id)}>
+              {deck.imported ? 'Com você' : <Plus className="size-4" />}
+              {deck.imported ? '' : ' Adicionar'}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 const TABS = [
   { value: 'baralhos', label: '📚 Baralhos' },
@@ -90,6 +139,8 @@ export function Library() {
           <p className="mt-2 text-[12.5px] text-faint">Escolha o que você gosta: com isso, o Início monta as recomendações “Para você” e sua biblioteca se organiza por tema.</p>
         )}
       </section>
+
+      <ClassDeckShelf />
 
       {!isLoading && dueDecks.length > 0 && (
         <section className="mt-8 rounded-card bg-surface p-4 shadow-card">

@@ -25,12 +25,13 @@ import { Match } from './pages/Match'
 import { Onboarding } from './pages/Onboarding'
 import { PlayPage } from './pages/Play'
 import { Pratica } from './pages/Pratica'
+import { Privacidade } from './pages/Privacidade'
 import { RewardsPage } from './pages/Rewards'
 import { Settings } from './pages/Settings'
 import { SetupNeeded, SignIn } from './pages/SignIn'
 import { StatsPage } from './pages/Stats'
 import { Trilha } from './pages/Trilha'
-import { TeacherClasses, TeacherHome } from './pages/Teacher'
+import { TeacherClasses, TeacherHome, TeacherPending } from './pages/Teacher'
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
 
@@ -86,10 +87,17 @@ function Gate() {
       </div>
     )
   }
-  if (me.error instanceof ApiError && me.error.status === 401) return <SignIn />
+  // A política de privacidade é pública: quem ainda não entrou precisa conseguir
+  // ler antes de criar conta.
+  if (me.error instanceof ApiError && me.error.status === 401) {
+    return window.location.pathname === '/privacidade' ? <Privacidade standalone /> : <SignIn />
+  }
   if (me.error) return <SetupNeeded message={me.error.message} />
   // The welcome chat runs once, before the main interface.
   if (!me.data?.onboarded) return <Onboarding />
+  // Conta de professor criada e ainda esperando a autorização por e-mail:
+  // a tela de espera substitui o app inteiro até o link ser usado.
+  if (me.data.role === 'teacher' && me.data.teacherPending) return <TeacherPending />
   // The monitor's calm mode turns off decorative movement app-wide.
   const isTeacher = me.data.role === 'teacher'
   const isFamily = me.data.role === 'family'
@@ -164,6 +172,8 @@ function Gate() {
           <Route path="settings" element={<Settings />} />
           <Route path="sobre" element={<About />} />
           <Route path="ajuda" element={<Help />} />
+          {/* Aberta em qualquer papel (e fora do login, no ramo 401 acima). */}
+          <Route path="privacidade" element={<Privacidade />} />
         </Route>
         {!isTeacher && !isFamily && (
           <>
