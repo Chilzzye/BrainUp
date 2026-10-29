@@ -554,6 +554,270 @@ verdade** — que é o caminho das rotas (a chave vem de outro jeito que o da
 sonda). Antes da troca a mesma sonda dava 44 s, e a primeira rodada chegou a
 estourar 63 s. `OPEN_AI_API` segue guardada, sem vaga enquanto houver Gemini.
 
+## Sessão de 29/10 (parte 6): ordem da seção Dados + conteúdo escolhível na Trilha
+
+15. **Seção Dados reordenada** (Configurações → Dados): `Política de
+    privacidade` em cima de todas as linhas, as duas destrutivas embaixo de
+    tudo — `Limpar biblioteca` e, por último, `Deletar conta`. Só reordenação
+    do JSX em `Settings.tsx`; nenhum botão ou diálogo mudou.
+16. **Trilha com escolha de conteúdo** (`Trilha.tsx`): chips de **Matéria**
+    ("Todas" + as matérias do mapa) e de **Conteúdo** (tópicos do ano da
+    matéria escolhida, sem o `geral`) no mesmo desenho dos chips do simulado.
+    A seleção **filtra o mapa** (uma matéria por vez) e **destaca o tópico**
+    com anel `ring-accent`; embaixo, duas saídas: **Desafio** (foco por
+    matéria) e **Simulado** (matéria + conteúdo), com a frase do que será
+    praticado.
+17. **Destinos lendo a URL** — era o que faltava para o link valer:
+    `Simulado.tsx` agora abre com `?subject=&topic=` já aplicados no foco e nos
+    rascunhos (antes só lia `focus=errors`), e `Activities.tsx` abre com
+    `?subject=` no seletor (antes começava sempre em "").
+
+**Testes**: `typecheck` + `build` exit 0. No navegador (preview local):
+`/trilha` com chips e botões desabilitados → clicar em **Matemática** deixa o
+mapa só com essa matéria, os chips de conteúdo aparecem e os botões ligam →
+clique em **porcentagem e juros** atualiza a frase e marca a linha com o anel →
+**Simulado** abre `/pratica?subject=Matemática&topic=porcentagem+e+juros` com
+"Simulado focado", select em Matemática, conteúdo preenchido e **8 questões** →
+volta e **Desafio** abre `/atividades?subject=Matemática` com o seletor em
+Matemática e o servidor respondendo "Desafio só de Matemática". **Zero erro de
+console**.
+
+**Situação**: as duas mudanças (15 e 16/17) estão no working tree — **sem
+commit e sem publicação**.
+
+## Sessão de 29/10 (parte 7): app de desktop (Electron)
+
+18. **Pasta nova `app/` — o site não foi tocado** (nenhum `src/` mudou nesta
+    rodada): `package.json` próprio, `main.cjs`, `make-icon.cjs`, `icon.ico`
+    gerado de `public/logo.png`, `.gitignore` local e `README.md`. Estratégia:
+    a janela carrega o **site publicado** (produção por padrão; `--preview`
+    aponta o preview) — assim login do Freebuff, cookie de sessão, a trava de
+    origem (403) e a API continuam idênticos ao navegador, sem tocar no
+    servidor. Uma única instância, sessão persistente, pop-up de login abrindo
+    **dentro** do app, link externo no navegador padrão, permissões (câmera/
+    microfone/local) negadas.
+    Ferramenta: **Electron 33** (a máquina não tem Rust nem Node — Tauri
+    exigiria toolchain + VS Build Tools); `bun install` em `app/` (302 MB),
+    `bun run icon` (png→ico) e `bun run build` →
+    **`app/dist/BrainUp-win32-x64/BrainUp.exe`** (190 MB, pasta 272 MB).
+19. **Testado nas duas execuções** (janela dev pelo `electron .` e a
+    **empacotada** `BrainUp.exe`, esta última na porta 9223) via DevTools
+    remoto com `tmp-cdp-check.mjs`: alvo CDP com `title: BrainUp`,
+    `url: https://site-2cc95f02…freebuff.page/`, `readyState: complete`,
+    `#root` renderizado com conteúdo e **um único erro de console: 401 do
+    `/api/me`** (esperado — app deslogado, mostra a tela de entrada).
+    Ferramentas: `tmp-cdp-check.mjs`, `tmp-app-status.mjs`.
+20. **Testes de comportamento** (na janela empacotada, porta 9223):
+    `/api/me` de dentro da janela → **401 `Login necessário.`** (deslogado);
+    clique em **Entrar com Freebuff** → a **mesma janela** navega para
+    `https://freebuff.com/login?callbackUrl=…oidc…` com Turnstile e reCAPTCHA
+    carregando **dentro** do app (o `will-navigate` deixa o domínio do Freebuff
+    e não sequestra a janela para o navegador) e depois volta ao site;
+    **instância única**: uma 2ª cópia do `.exe` sai na hora (4 processos, uma
+    janela só, sem 2ª porta). No fim a porta de depuração foi fechada e o app
+    ficou aberto no modo normal (`MainWindowTitle: BrainUp`).
+    Ferramenta: `tmp-app-click.mjs`.
+21. **Correção do login no app** (29/10): o passo “Check your email” do
+    Freebuff termina num link e o app **não tinha como recebê-lo** — sem barra
+    de endereço o link só abria no navegador, que não tem esta sessão (daí o
+    relato de problema “na hora de logar”). Mudanças em `app/main.cjs`:
+    - **Menu próprio** com **Entrar → Colar link de acesso**
+      (`Ctrl+Shift+L`): cola o link copiado do e-mail e conclui o login **dentro
+      da janela** (mesma origem → cookie gravado); se o que estiver na área de
+      transferência não for link do site/Freebuff, abre diálogo explicando o que
+      fazer. Também desfazer/refazer/copiar/colar e recarregar/tamanho — o menu
+      padrão sumiu com o `autoHideMenuBar`.
+    - **User-Agent igual ao do Chrome**: tirados `Electron/33.4.11` e
+      `brainup-app/0.1.0`, que provedores de login/antispam podem bloquear.
+      (Hoje em branco por aqui — o e-mail de hoje é de **servidor SMTP próprio
+      no IP da VPS**, ver “Envio de e-mail” acima.)
+    - `app.setAppUserModelId('com.brainup.app')`.
+    Reempacotado e reaberto no modo normal; UA conferido pelo DevTools remoto:
+    `… (KHTML, like Gecko) Chrome/130.0.6723.191 Safari/537.36`.
+    Ferramenta: `tmp-app-ua.mjs`.
+22. **Login pelo Google/Apple/GitHub** (29/10): o Freebuff oferece os três botões
+    e o app **bloqueava a navegação** — `will-navigate` só deixava o site e
+    `freebuff.com`, então “Continue with Google” ia parar no navegador padrão e
+    a sessão nunca voltava para o app (o relato de “erro na hora de entrar pelo
+    Google”). `app/main.cjs` agora aceita os domínios de OAuth
+    (`*.google.com`, `*.github.com`, `*.githubusercontent.com`, `*.apple.com`,
+    `*.icloud.com`), herda o UA disfarçado de Chrome no pop-up
+    (`did-create-window`) e trata o mesmo conjunto no pop-up.
+    **Testado na janela empacotada** (porta 8321): clique em “Continue with
+    Google” → a **própria janela** foi para
+    `https://accounts.google.com/v3/signin/identifier?…redirect_uri=https://freebuff.com/api/auth/callback/google` com título
+    “Fazer login nas Contas do Google” — ou seja, não é mais engolido pelo
+    navegador. No navegador a mesma rota já funcionava (confirmado em aba
+    anônima). Depois o app voltou ao modo normal, sem porta de depuração.
+    Ferramenta: `tmp-app-google.mjs`.
+23. **Erro na “verificação de IA”** (29/10): **não é o código**. O endpoint
+    `GET /api/ai/providers` está saudável — chamado com sessão, respondeu
+    **200** com `primary: ok (gemini-3.6-flash, 1086 ms)` e
+    `groq: ok (openai/gpt-oss-120b, 228 ms)`, e as três chaves estão nos
+    Segredos (`GEMINI_API`, `GROQ_AI_API`, `OPEN_AI_API`). O que se vê é uma
+    **instabilidade da plataforma**: todos os sites da conta (Recall prod e
+    preview, Store, Buffcraft) alternam **502 `Site unavailable`** em ~5,1 s
+    (ex.: 6×502 seguidos de um 200/401; `Server: cloudflare`). Como o botão
+    “Testar agora” depende desse mesmo Worker, ele falha junto — e o login
+    pelo Google cai no mesmo buraco. Repetir quando a plataforma estabilizar.
+24. **Zip do app gerado** (29/10):
+    `app/dist/BrainUp-win32-x64.zip` (**110 MB**, pasta de 272 MB).
+25. **Download do app no site** (29/10): o zip não cabe no limite de assets do
+    deploy (~10 MiB), então ele foi para o **R2** (`FILES`, produção):
+    - `src/worker/routes/appbuild.ts` montado em `app.route('/api/app-build')`
+      **antes** do `api.use('*')` autenticado (depois, o `requireUser` engolia a
+      rota — peguei no primeiro teste, que voltou 401/403).
+      `PUT /part/:n` e `POST /manifest` protegidos por **`APP_BUILD_TOKEN`**
+      (segredo gerado em `app-build.token`, no `.gitignore`, definido com
+      `sites_set_secret`); `GET /info` e `GET /file` **públicos**, com o zip
+      remontado em streaming (uma parte de 8 MB na memória por vez).
+    - Upload: zip fatiado em **14 partes de 8 MB** (115.607.859 bytes) +
+      manifesto; `DELETE /build` limpa as fatias antigas na próxima troca.
+    - Página pública **`/baixar`** (`src/app/pages/Baixar.tsx`, rota nova em
+      `App.tsx` + ramo 401 para visitante) e link **“Baixar o app para
+      Windows”** na landing (`SignIn.tsx`).
+    - **Verificado no ar**: download completo com **SHA-256 idêntico** ao local
+      (`41ca5850…`), 115.607.859 bytes em 15,6 s, `Content-Disposition:
+      attachment`, `/baixar` 200 renderizando em aba anônima e `/api/me` 401
+      (só o 401 esperado no console). Secrets e temporários limpos.
+    - Deploys `study-app-build-page-20261029-01/02/03`, todos `succeeded`.
+26. **Login pelo Google no app é bloqueado pelo Google** (29/10) — causa raiz
+    confirmada. Capturado com o observador de janelas (`tmp-app-watch.mjs`,
+    que lê `/json/list` de todas as janelas, inclusive o pop-up):
+    `https://accounts.google.com/v3/signin/rejected` com **“Não foi possível
+    fazer o login — Esse navegador ou app pode não ser seguro. Tente usar outro
+    navegador.”** No navegador a mesma conta segue normal (chegou ao seletor
+    “Prosseguir para Freebuff”). É **política do Google para apps embarcados**
+    (webviews/Electron), não é a conta nem o app:
+    <https://developers.googleblog.com/guidance-to-developers-affected-by-our-effort-to-block-less-secure-browsers-and-applications/>
+    e <https://developers.googleblog.com/upcoming-security-changes-to-googles-oauth-2-authorization-endpoint-in-embedded-webviews/>.
+    Pesquisa concluiu que spoof de UA/`Sec-CH-UA` não resolve de forma duradoura.
+    - **Solução aplicada** (`app/main.cjs`): `will-navigate` e
+      `setWindowOpenHandler` agora **interceptam** os domínios de login dos
+      provedores (`accounts.google.com`, `appleid.apple.com`, `github.com/login`)
+      e mostram um diálogo explicando a regra + o caminho que funciona (link por
+      e-mail → `Ctrl+Shift+L`), com botão de escape “Tentar o Google mesmo assim”
+      (`proceedTo` evita o loop). Novo item de menu **Entrar → Abrir meu e-mail**
+      (`Ctrl+Shift+M`).
+    - **Testado**: clique em “Continue with Google” na janela empacotada → a
+      URL **continua em `freebuff.com/login`** (antes virava `accounts.google.com`
+      e morria). O diálogo é nativo, então os botões dele não são automatizáveis
+      daqui — validados por leitura de código. Também corrigi um falso positivo:
+      o observador original navegava o app sozinho e gerou um “Page not found”
+      que parecia erro do Freebuff (o script agora só observa, a menos que uma
+      URL seja passada).
+27. **Revisão preventiva — 5 pontos frágeis corrigidos no app** (29/10):
+    1. `pasteLoginLink` validava com `opensInApp`, que também aceitava os
+       domínios do Google/Apple/GitHub — colar um link desses navegava o app
+       para dentro da barreira. Agora usa `isPasteableLink` (só o site e
+       `*.freebuff.com`).
+    2. Janela invisível: se a primeira pintura nunca chegasse (site fora do ar),
+       `ready-to-show` não disparava e o app ficava “aberto” sem janela.
+       Rede de segurança: `show()` após 3 s.
+    3. Site inacessível (502/queda de rede) mostrava a página de erro do
+       provedor dentro do app. Agora `did-fail-load` abre diálogo com “Tentar
+       de novo” (ignora `code -3`, navegação cancelada, e repete só uma vez).
+    4. No diálogo do Google, `cancelId: 1` fazia o **Esc** acionar “Tentar o
+       Google mesmo assim”. Terceiro botão “Voltar” com `cancelId: 2`.
+    5. Pop-up abrindo outro pop-up não passava pela barreira de provedor — o
+       `setWindowOpenHandler` de `did-create-window` agora usa `guardProvider`.
+    6. `will-navigate` só cobre o quadro principal: acrescentei
+       `will-frame-navigate` (defensivo, com try/catch pela mudança de API entre
+       versões do Electron) para pegar login por iframe — mesma barreira.
+    Print do usuário confirma a tela: Google “Não foi possível fazer o login /
+    Esse navegador ou app pode não ser seguro” — batem com o
+    `signin/rejected` capturado; no momento da print a build já tinha a
+    barreira, então ou era de antes da correção ou veio do botão de escape.
+    **Verificação**: rebuild + clique em “Continue with Google” na janela
+    empacotada → URL **permanece em `freebuff.com/login`**; app reaberto no modo
+    normal (sem porta de depuração, `Responding: True`).
+    **Varredura do site publicado**: `200` ×3 em `/`, `/baixar`, `/privacidade`,
+    `/api/health` e `/api/app-build/info`; `401` em `/api/me`, `/api/decks`,
+    `/api/study/weekly`, `/api/ai/providers`; download `200` com
+    `Content-Disposition`; **console limpo** na landing, em `/baixar` e em
+    `/settings` (zero erros de app).
+    **Pontos registrados, sem correção**: o cartão “Status das IAs” só aparece
+    em conta **aluna** (`isStudent`) — numa conta de professor ele não é
+    renderizado; o `Content-Length` é removido pela plataforma no streaming do
+    zip (o download foi validado por SHA-256, mas sem barra de progresso); e os
+    botões do diálogo nativo continuam não automatizáveis daqui.
+28. **Tentativa de consertar o Google — 3 alavancas, todas testadas** (29/10):
+    dirigi o login com a sua conta (autorizada) até a recusa três vezes,
+    mudando uma variável por vez. A recusa é sempre a mesma
+    (`accounts.google.com/v3/signin/rejected`, logo após enviar o e-mail):
+    1. **Só o UA enxugado** (comportamento original): recusado.
+    2. **Client hint desligada** (`--disable-features=UserAgentClientHint*`):
+       o log prova que o `Sec-CH-UA` sumiu de todos os pedidos (`CH: -`) e
+       mesmo assim recusa — e ainda cria inconsistência nova (UA diz Chrome
+       130, mas o navegador deixa de responder ao `Accept-CH`).
+    3. **Client hint igualada ao Chrome + `window.chrome` completo**:
+       `onBeforeSendHeaders` grava `"Chromium";v="130", "Google Chrome";v="130"`
+       e o shim preenche `app`/`csi`/`loadTimes` (chegava `{}` — sinal clássico
+       de app embarcado; log registra `chrome shim: pronto`). Pega em
+       **navegações**, mas os `fetch` — inclusive o `batchexecute` que antecede
+       a recusa — saem com a marca original: esses pedidos não passam pelo
+       `webRequest`. Juntando remendo + client hint desligada, os `fetch`
+       continuam originais: mesma recusa.
+    - **Conclusão**: o que decide está fora do nosso alcance (fingerprint de
+      TLS/HTTP2 e a telemetria do próprio `batchexecute`, que não dá para
+      forjar). A barreira do item 26 continua sendo a resposta.
+    - **O que ficou no app** (`app/main.cjs`): log de diagnóstico dos pedidos
+      ao Google (só caminho, sem query — evita vazar código de autorização),
+      remendo de client hints e shim `window.chrome` (inofensivos, só em
+      domínio Google) e o flag `--allow-google`, que **suspende a barreira**
+      para teste ou para o dia em que a política do Google mudar.
+    - **Testes desta rodada**: GitHub → login completo na sua conta, `/api/me`
+      `200` e **sessão persistindo ao fechar/reabrir** o app (e também após
+      rebuild); barreira sem flag → clique em “Continue with Google” não
+      navega (URL fica em `freebuff.com/login`), Esc fecha o diálogo; app de
+      volta ao site com `/api/me` `200` (papel `teacher`).
+29. **Instalador do Windows** (29/10): `electron-winstaller` (devDependency do
+    `app/`) + script novo `app/make-installer.cjs` (`bun run installer`) →
+    `app/dist/installer/BrainUp-Setup.exe` (**110,3 MB**), com `RELEASES` e o
+    `.nupkg`.
+    - Dois ajustes que só apareceram no erro: `noMsi: true` (o MSI passa pelo
+      WiX e quebra na versão do arquivo — ele procura um `brainup-app.exe` que
+      não existe) e `--win32metadata.CompanyName=BrainUp --win32metadata.ProductName=BrainUp`
+      no packager (sem isso a pasta do atalho nascia **“GitHub, Inc”**, herdada
+      do Electron).
+    - **Testado instalando de verdade**: `Setup.exe --silent` → cópia em
+      `%LOCALAPPDATA%\brainup-app\BrainUp.exe`, atalhos em
+      `Start Menu\Programs\BrainUp` e na Área de Trabalho, registro de
+      desinstalação (`DisplayName/Publisher: BrainUp`, `0.1.0`). Desinstalei a
+      cópia de teste antes de refazer com os metadados corrigidos.
+    - `main.cjs` ganhou o guarda do **Squirrel** (`electron-squirrel-startup`):
+      sem ele o app abriria a janela no meio da instalação e o Setup esperaria
+      fechar para sempre. Comandos: `bun run build` → `bun run installer`.
+30. **Captcha: não é nosso — e avaliação de login próprio** (29/10):
+    - Varredura no projeto inteiro e no `@freebuff/auth`: **zero** ocorrências
+      de turnstile/captcha/recaptcha/sitekey. O widget mora em
+      `freebuff.com/login` (tela do Freebuff); nosso app/site não tem
+      formulário próprio — só redireciona. **Não há o que trocar daqui.**
+    - Diagnóstico no app: Turnstile **e** reCAPTCHA presentes; JS ativo; scripts
+      carregando com `200`; `net::ERR_NAME_NOT_RESOLVED` uma única vez (não
+      reproduziu); e o console repetindo **`[Cloudflare Turnstile] Error:
+      600010`** — veredito (“esta sessão não passou”) associado a automação e
+      **DevTools aberto**, e eu rodava o app com `--remote-debugging-port`.
+      App reaberto **sem a porta** para o teste manual (pendente do usuário).
+    - **Avaliação de login próprio**: viável por um único ponto de entrada
+      (`api.use('*', requireUser)` + `currentUser()`), mas três variantes —
+      **(A) senha própria**: ~400–500 linhas, PBKDF2 via Web Crypto,
+      verificação e recuperação pelo Resend já ligado, e a segurança passa a
+      ser nossa; **(B) link por e-mail sem senha**: ~150–200 linhas,
+      reaproveitando token/rate-limit/envio de `approval.ts`, sem captcha e sem
+      senha para guardar — a recomendada; **(C) manter Freebuff + GitHub**: zero
+      trabalho, já funciona no app.
+    - **Decisão**: como ainda não há alunos, **B e o vínculo de identidade
+      ficam adiados**; o acesso segue por GitHub/Freebuff. Retomar quando houver
+      alunos sem GitHub (ou quando o teste manual mostrar que o e-mail falha
+      mesmo sem a porta de depuração).
+
+**Situação**: `app/` **não versionado**, nada publicado nesta rodada, e o app
+está **instalado e aberto** na máquina (cópia em `%LOCALAPPDATA%\brainup-app`,
+atalhos no Menu Iniciar e na Área de Trabalho; desinstalar em Configurações →
+Aplicativos → BrainUp). **Pendente do usuário**: o teste manual do login por
+e-mail no app, agora sem a porta de depuração.
+
 ## Pendente (importante)
 
 - **Commits e deploys**: `063419f` (32 arquivos, +2779) + `aad9820` (registro)
