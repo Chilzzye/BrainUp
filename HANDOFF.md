@@ -510,10 +510,25 @@ Configurações → Dados até a página, link presente no `/sobre`, e — com
 na tela de entrada. Binding de teste removida depois; harness registrado no
 Preview na `127.0.0.1:53928`.
 
-**Situação**: nada commitado e nada publicado nesta rodada — limite de envios e
-política vivem só no working tree.
+**Situação**: **commit `a6bc3bc`** (23 arquivos, +1909) com tudo isto, árvore
+limpa; **preview e produção publicados** em 29/10 19:18 UTC — preview key
+`study-privacidade-preview-20261029-01` e produção key
+`study-privacidade-prod-20261029-01`, ambos receipt `succeeded` e
+`published: true`, bindings e segredos preservados (produção mantém `DB`,
+`FILES`, `TEACHER_APPROVAL_EMAIL`, `RESEND_API_KEY`, `EMAIL_FROM`). Nas duas
+origens: `/` 200 com o **mesmo bundle do build local** (`index-Da00zzAj.js`,
+que contém a página nova), `/privacidade` 200 `text/html`, `/api/me` 401 — ou
+seja, o `ensureSchema` rodou sem erro no D1 das duas, o que inclui criar a
+`approval_sends`.
 
 ## Pendente (importante)
+
+- **Produção sem chaves de IA**: `/api/auth/status` na produção responde
+  `"ai":false, providers:{primary:false, groq:false}` — sem `BRAINUP` nem
+  `GROQ` naquele ambiente, simulado, desafio, chat, redação, resumo gerado e
+  gabarito caem em "IA não configurada" (503) lá. O preview tem as duas
+  chaves e responde `ai:true`. É criar os mesmos dois segredos em Sites →
+  Segredos na aba **Production** (o valor não passa pelo chat).
 
 - **Commits e deploys**: `063419f` (32 arquivos, +2779) + `aad9820` (registro)
   no ar desde 28/10 23:41 UTC; reempacotamento idêntico em 29/10 00:09 UTC
