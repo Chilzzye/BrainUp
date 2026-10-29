@@ -7,6 +7,7 @@ import { ensureSchema, now, requireDb, resetAllAccountsOnce } from './db'
 import type { AppContext, Env } from './env'
 import { account } from './routes/account'
 import { activities } from './routes/activities'
+import { appBuild } from './routes/appbuild'
 import { ai } from './routes/ai'
 import { books } from './routes/books'
 import { decks } from './routes/decks'
@@ -70,6 +71,12 @@ app.get('/api/teacher/approve', requireDb, async (c) => {
     ], { href: origin, label: 'Abrir a BrainUp' }),
   )
 })
+
+// Download do app de desktop: registrado ANTES do router autenticado, de
+// propósito — o arquivo é público (é para quem ainda nem entrou baixar) e só
+// o upload é protegido pelo segredo APP_BUILD_TOKEN. Depois de `api`, o
+// `requireUser` de `'*'` engoliria as rotas.
+app.route('/api/app-build', appBuild)
 
 const api = new Hono<AppContext>()
 api.use('*', requireUser, requireDb)

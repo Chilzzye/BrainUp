@@ -1,0 +1,114 @@
+import { useQuery } from '@tanstack/react-query'
+import { Download, Monitor } from 'lucide-react'
+import { motion } from 'motion/react'
+
+import { Logo } from '../components/Shell'
+import { api } from '../lib/api'
+import { cx } from '../lib/cx'
+
+type BuildInfo = { available: boolean; name: string; size: number; builtAt?: number; version?: string | null }
+
+const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`
+
+const downloadButton =
+  'inline-flex h-10 select-none items-center gap-2 rounded-control bg-accent px-4 text-[14px] font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.15)] transition-colors hover:bg-accent-deep'
+
+/**
+ * Download do app de desktop. Pública de propósito: é a página que quem ainda
+ * não tem conta abre para levar a BrainUp para o computador.
+ */
+export function Baixar({ standalone = false }: { standalone?: boolean }) {
+  const info = useQuery({
+    queryKey: ['appBuild'],
+    queryFn: () => api<BuildInfo>('/app-build/info'),
+    staleTime: 60_000,
+  })
+  const ready = info.data?.available === true
+  const weight = info.data?.size ? mb(info.data.size) : '110 MB'
+  // O servidor diz qual é o artefato (manifesto). Sem manifesto, o nome é só
+  // rótulo da instrução — o botão fica desabilitado nesse estado.
+  const fileName = info.data?.name || 'BrainUp-Setup.exe'
+  const missing = info.isFetched && !ready
+
+  const body = (
+    <>
+      <div className="grid size-12 place-items-center rounded-card bg-accent-soft text-accent">
+        <Monitor className="size-5" />
+      </div>
+      <h1 className="mt-5 text-[30px] font-bold leading-tight tracking-[-0.02em]">BrainUp para computador</h1>
+      <p className="mt-3 text-[15px] leading-relaxed text-muted">
+        O mesmo app da web em janela própria: baralhos, simulados, trilha e o boletim da família com um ícone na área de
+        trabalho. Sua conta continua igual — é só entrar.
+      </p>
+
+      <div className="mt-6 rounded-card border border-line bg-surface p-4 shadow-card">
+        <div className="flex flex-wrap items-center gap-3">
+          {ready ? (
+            <a href="/api/app-build/file" download className={downloadButton}>
+              <Download className="size-4" />
+              Baixar para Windows
+            </a>
+          ) : (
+            <span className={cx(downloadButton, 'pointer-events-none opacity-50')}>
+              <Download className="size-4" />
+              Baixar para Windows
+            </span>
+          )}
+          <span className="text-[12.5px] text-faint">
+            {missing ? 'Download indisponível no momento.' : info.isFetching ? 'Consultando…' : `${weight} · instalador · atalho na Área de Trabalho`}
+          </span>
+        </div>
+        <ol className="mt-4 space-y-1.5 text-[13px] text-muted">
+          <li>
+            1. Baixe o instalador <code className="rounded bg-surface-2 px-1">{fileName}</code>.
+          </li>
+          <li>
+            2. Abra o arquivo e clique em <span className="font-medium text-ink">Sim</span> se o Windows pedir
+            permissão.
+          </li>
+          <li>
+            3. Pronto: atalho no Menu Iniciar e na Área de Trabalho. Para remover: Configurações → Aplicativos →
+            BrainUp.
+          </li>
+        </ol>
+      </div>
+
+      <ul className="mt-5 space-y-2 text-[13px] text-muted">
+        <li className="flex gap-2">
+          <span className="text-accent">•</span> Windows 10 ou superior, 64 bits.
+        </li>
+        <li className="flex gap-2">
+          <span className="text-accent">•</span> Precisa de internet — os dados ficam na nuvem, como no site.
+        </li>
+        <li className="flex gap-2">
+          <span className="text-accent">•</span> O app não pede câmera, microfone nem localização.
+        </li>
+      </ul>
+    </>
+  )
+
+  if (standalone) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <header className="mx-auto flex h-16 w-full max-w-[720px] items-center px-5">
+          <Logo />
+        </header>
+        <main className="mx-auto w-full max-w-[720px] flex-1 px-5 pb-16">
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+            {body}
+          </motion.div>
+          <div className="mt-8 flex gap-4 text-[13px] text-muted">
+            <a href="/" className="underline underline-offset-4 hover:text-ink">
+              Voltar para o início
+            </a>
+            <a href="/privacidade" className="underline underline-offset-4 hover:text-ink">
+              Política de privacidade
+            </a>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  return <div className="mx-auto max-w-[720px] px-1 py-2">{body}</div>
+}

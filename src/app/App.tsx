@@ -11,6 +11,7 @@ import { ApiError, useMe } from './lib/api'
 import { rememberAccount } from './lib/accounts'
 import { ActivitiesPage } from './pages/Activities'
 import { About } from './pages/About'
+import { Baixar } from './pages/Baixar'
 import { Deck } from './pages/Deck'
 import { Familia } from './pages/Familia'
 import { Flashcards } from './pages/Flashcards'
@@ -90,7 +91,12 @@ function Gate() {
   // A política de privacidade é pública: quem ainda não entrou precisa conseguir
   // ler antes de criar conta.
   if (me.error instanceof ApiError && me.error.status === 401) {
-    return window.location.pathname === '/privacidade' ? <Privacidade standalone /> : <SignIn />
+    const path = window.location.pathname
+    // Privacidade e download do app são públicas: quem ainda não entrou
+    // precisa conseguir ler e baixar sem criar conta.
+    if (path === '/privacidade') return <Privacidade standalone />
+    if (path === '/baixar') return <Baixar standalone />
+    return <SignIn />
   }
   if (me.error) return <SetupNeeded message={me.error.message} />
   // The welcome chat runs once, before the main interface.
@@ -174,6 +180,8 @@ function Gate() {
           <Route path="ajuda" element={<Help />} />
           {/* Aberta em qualquer papel (e fora do login, no ramo 401 acima). */}
           <Route path="privacidade" element={<Privacidade />} />
+          {/* Download do app de desktop, também pública. */}
+          <Route path="baixar" element={<Baixar />} />
         </Route>
         {!isTeacher && !isFamily && (
           <>

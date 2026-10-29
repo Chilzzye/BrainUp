@@ -9,3 +9,6 @@ dist
 # Scripts temporários deste ambiente (preview local e fixtures de teste)
 preview-serve.mjs
 tmp-*
+
+# Segredo do upload do app de desktop (nunca versionar)
+app-build.token

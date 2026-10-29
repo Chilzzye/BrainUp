@@ -26,6 +26,9 @@ export function SignIn() {
           <a href="/privacidade" className="mt-3 inline-block text-[13px] text-muted underline underline-offset-4 hover:text-ink">
             Política de privacidade
           </a>
+          <a href="/baixar" className="mt-2 block text-[13px] text-muted underline underline-offset-4 hover:text-ink">
+            Baixar o app para Windows
+          </a>
         </motion.div>
         <motion.div initial={{ opacity: 0, y: 24, rotate: -2 }} animate={{ opacity: 1, y: 0, rotate: -2 }} transition={{ duration: 0.8, delay: 0.15, ease: [0.22, 1, 0.36, 1] }} className="relative mx-auto hidden w-full max-w-[460px] lg:block">
           <div className="absolute inset-0 translate-x-4 translate-y-4 rotate-3 rounded-[28px] bg-accent-soft" />

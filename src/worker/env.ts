@@ -29,6 +29,9 @@ export interface Env {
   GROQ_MODEL?: string
   // Comma-separated e-mails allowed to mint gift points (POST /rewards/gift).
   GIFT_ALLOW?: string
+  // Segredo do upload do app de desktop (Sites → Segredos): quem sobe o artefato
+  // para o bucket R2 apresenta este token; o download é público.
+  APP_BUILD_TOKEN?: string
   // Autorização de conta de professor (opcional): quando definido, criar a conta
   // de professor pede autorização por e-mail para este endereço antes de abrir o
   // painel. RESEND_API_KEY é a chave da API de e-mail (Sites → Segredos);
