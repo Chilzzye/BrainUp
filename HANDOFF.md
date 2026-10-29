@@ -174,28 +174,123 @@ Arquivos alterados nesta sessão: `src/shared/types.ts`,
   das 8 questões o tópico "frações" foi de 8/10 para 11/18, provando que o
   envio por questão chega ao banco. Zero erros de console.
 
+## Sessão de 29/10: caderno de erros
+
+15. **Caderno de erros** — cada questão errada do desafio vira uma linha na
+    tabela nova `mistakes` (dono, dia, matéria, tópico, enunciado, alternativas
+    em JSON, o que ele marcou, a resposta certa, explicação). Índice único
+    dono+enunciado: a mesma questão reaparecer atualiza em vez de duplicar, e
+    um teto de 60 deixa só as mais recentes. O `POST /activities/score` passou
+    a receber os detalhes **só das erradas** (`prompt`, `options`, `chosen`,
+    `answer`, `explanation`) — para isso o cliente agora guarda as alternativas
+    marcadas (`picks`) junto dos acertos; a resposta devolve `{score, mistakes}`.
+    - `GET /study/mistakes` → `{items, topics}` (lista + resumo por
+      matéria/tópico) e `DELETE /study/mistakes/:id` para tirar uma questão.
+    - **Simulado dos erros**: `GET /study/mock?focus=errors` pega os 5 tópicos
+      que mais erraram, monta o foco no prompt e grava cache próprio do dia
+      (`mock-<dia>-erros`); caderno vazio → 400 `no_mistakes`. A resposta
+      traz `focus.errors: ["Matemática — frações"]`.
+    - **UI**: seção "Caderno de erros" em Atividades (só aparece quando há
+      erros) com enunciado, "Você: X · Certo: Y", explicação, "Tirar do
+      caderno" e o atalho **"Praticar estes erros"** →
+      `/pratica?tab=simulado&focus=errors`. O Simulado ganhou o modo **dos
+      meus erros** (título, chip de foco, "Praticar meus erros" no painel e
+      "Voltar ao simulado do dia"), com o parâmetro espelhado na URL.
+
+### Verificação (29/10)
+
+- `bun run typecheck` e `bun run build` → exit 0.
+- **API local**: caderno vazio → 200 `{items:[],topics:[]}` e `?focus=errors`
+  → 400 `no_mistakes`; gravar erro → 200 `mistakes:1`; item volta completo com
+  acentos (frações); regravar o mesmo enunciado → mantém 1 linha; Trilha
+  (`/study/progress`) segue gravando; `DELETE` → 200 e lista vazia.
+- **Geração com stub de IA local** (`tmp-ai-stub.mjs` + `tmp-serve-ai.mjs`,
+  gitignored, ainda rodando nas portas 8799 / 62554): `?focus=errors` → 200
+  com questões e `focus.errors=["Matemática — frações"]`; repetir → cache em
+  6 ms; regressão dos focos normais: `subject=Matem%C3%A1tica` →
+  `focus.subject="Matemática"`, assunto fora da lista → `null`,
+  `topic=frações` → `focus.topic="frações"`.
+- **Navegador (preview local)**: seção do caderno com o item completo;
+  "Praticar estes erros" → título "Simulado dos meus erros" + chip "Foco:
+  meus erros — Matemática — frações"; "Voltar ao simulado do dia" limpa URL e
+  título; "Praticar meus erros" grava o mesmo parâmetro na URL; "Tirar do
+  caderno" → API vazia e a seção some. **Zero erros de console.**
+
+## Sessão de 30/10: teste total das abas + correções de números
+
+16. **Régua única de "dias de estudo"** (o bug do relatório do responsável):
+    cada tela montava a conta por conta própria e **sempre só com desafio +
+    sessão** — quem estudou um dia e fez um simulado no outro aparecia com 1
+    dia no boletim, na missão semanal e na sequência. Agora existe uma única
+    fonte em `db.ts` (`studyDaysSql` / `studyDays` / `studyDaysByOwner`) com as
+    cinco fontes de atividade real: `activity_scores`, `extra_scores`,
+    `mock_scores`, `sessions` e `essays`, e **todas** as telas usam ela:
+    boletim da família (`weeklyDigest`), missão semanal, sequência (`/me`,
+    `/stats`, Conquistas), ranking (`weekActivity`), painel do professor
+    (`activityDayRows` + relatório mensal).
+    - **"Último acesso"** somava as mesmas lacunas: o alerta de "há mais de
+      3 dias sem estudar" agora também vê extras, simulados e redações
+      (`family.ts /report` e `lastSeenRows` do professor).
+17. **Resumo da família não fica para trás dos números**: o texto gerado pela
+    IA era fixado no estado e sobrevivia a qualquer atualização — a grade
+    mostrava 3 listas enquanto o parágrafo ainda dizia 1. O texto agora fica
+    só enquanto os números continuam os mesmos da época em que foi gerado;
+    mudou, volta o resumo calculado (`FamilySummary.tsx`).
+18. **Baralho inexistente**: `/decks/qualquer` ficava em loading para sempre
+    (a API responde 404 e `data` nunca chega). Agora mostra "Baralho não
+    encontrado" com volta para Cartões, e o `useDeck` não repete a tentativa
+    em 404 (antes eram ~3 s de spinner antes do aviso).
+19. **Placar do dia não anda errado**: o upsert gravava `correct = MAX(...)`
+    com `total = excluded.total`, o que podia gerar placares impossíveis
+    (2/1 com uma tentativa 0/1 por cima). As duas regras (`/activities/score`
+    e `/extra-score`) agora mantêm o par inteiro: fica a tentativa de **maior
+    taxa** (empate → mais acertos) e, se a nova não é melhor, a linha não muda.
+
+### Verificação (30/10)
+
+- `bun run typecheck` e `bun run build` → exit 0.
+- **Cenário do bug reproduzido** (`tmp-verify-days.mjs`, gitignored): desafio
+  ontem + simulado hoje → boletim **2 dias** (era 1), missão **2/4** (era 1/4),
+  sequência **2** (era 0). Mesmo resultado no navegador: tile "2 Dias de
+  estudo", resumo "estudou em 2 dia(s)", home "Estude 4 dias … 2/4" e
+  Progresso "Sequência atual 2 dias".
+- **Varredura das abas** no preview local: 18 rotas (home, família, progresso,
+  cartões, livros, atividades, prática/redação, metas, conquistas, trilha,
+  gabarito, brincar, revisar, ajuda, configurações, sobre, professor) → zero
+  erro de JS e nenhuma página vazia.
+- **Extras e IA com stub local** (`tmp-ai-stub.mjs` agora responde o formato de
+  cada fluxo): Associar pares 4/4, Ordenar, Classificar 6/6, redação 820/1000
+  com as 5 competências, resumo da família gerado — todos sem erro de console.
+- **Placar**: 2/2 → 0/1 mantém 2/2 (a regra antiga daria 2/1); 3/3 empatado
+  vira 3/3; 1/5 não derruba; extra 1/4 → 0/1 mantém 1/4 → 3/4 sobe.
+
 ## Pendente (importante)
 
-- **Commit + deploy feitos (28/10, 23:41 UTC)**: commit `063419f` (32 arquivos,
-  +2779) com tudo desde a família; `sites_deploy` no preview com a key
-  `study-backlog-preview-20261028-03`, receipt `succeeded` e `published: true`.
-  No ar: bundle `index-UvYuRlF6.js` (igual ao build local), `/trilha` e
-  `/gabarito` 200, `auth/status` com `ai:true` (BRAINUP + GROQ), `/api/me` 401,
-  POST sem origem 403, e na sessão real do navegador o painel do professor com
-  o card "Relatório mensal" + seção "Acessibilidade" + botões de backup,
-  sem erro de console. `.gitignore` agora cobre `preview-serve.mjs` e `tmp-*`.
-  **Não testado no público**: as telas de aluno (Trilha/gabarito) — a sessão
-  logada é de professora (redireciona como projetado) — e os fluxos de IA
-  (só validados com stub local).
+- **Commits e deploys**: `063419f` (32 arquivos, +2779) + `aad9820` (registro)
+  no ar desde 28/10 23:41 UTC; reempacotamento idêntico em 29/10 00:09 UTC
+  (key `study-redeploy-20261028-04`, receipt `succeeded`, `published: true`,
+  bundle `index-UvYuRlF6.js`, bindings D1/R2/BRAINUP/GROQ preservados).
+  No ar: `/trilha` e `/gabarito` 200, `auth/status` com `ai:true`,
+  `/api/me` 401, POST sem origem 403, zero erro de console nas rotas.
+  **Testado no público (29/10)**: conta virada para aluna, correção por foto
+  com a IA real (4/4, dois `POST /gabarito` 200) e geração de desafio com
+  foco (8/8 com `topic`); depois restaurada para professora com todos os
+  campos conferidos contra a captura pré-troca (mesmos 5 baralhos, 365 pontos).
+  **403 do console**: só aparece quando o papel muda com a página aberta (troca
+  na mesma sessão). Em carga normal de aluno o guard do App.tsx nem monta a
+  página de professor, então não há chamada de professor — não é bug de aluno.
+  A secret `OUTRA_IA_TEZTE` (28/10) não é referenciada em nenhum código.
 
-- **Ideias aprovadas e ainda não feitas** (os lotes C/D): desafio do dia com
-  matéria escolhida; baralho da turma (professor publica para os alunos);
-  resumo combinado de todos os filhos no responsável; caderno de erros;
-  prova cronometrada no simulado; chips de conteúdo por matéria + histórico
-  de semanas; print do boletim + PWA; notificação/lembrete (pesquisar
-  serviço antes de integrar).
-- **Nada deste trabalho está commitado**: o último commit é `72b411b` (área
-  da família) e o preview publicado também não tem nada disto.
+- **Ideias aprovadas e ainda não feitas** (lotes C/D): baralho da turma
+  (professor publica para os alunos); resumo combinado de todos os filhos no
+  responsável; prova cronometrada no simulado; chips de conteúdo por matéria +
+  histórico de semanas; print do boletim + PWA; notificação/lembrete (pesquisar
+  serviço antes de integrar). *Feitos em 29/10: **caderno de erros** (abaixo)
+  e já existia o desafio do dia com matéria escolhida.*
+- **Último commit `aad9820`**: o caderno de erros (29/10) **foi publicado no
+  preview** (deploy de 29/10) mas seguiu **sem commit**; as correções de 30/10
+  (régua de dias, resumo da família, baralho 404, placar do dia) também estão
+  no working tree, **não commitadas**.
 
 - **Production nunca implantada**: o site `484019bc-34b4-4cb7-a33d-2e6394062498`
   tem só o preview publicado; o ambiente `production` nunca teve deploy e

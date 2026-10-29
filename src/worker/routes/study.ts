@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
 import { AI_NOT_CONFIGURED, callModel, hasAi } from '../aiClient'
-import { addTopicScore, id, now, streakWithShield } from '../db'
+import { addTopicScore, id, now, streakWithShield, studyDaysSql } from '../db'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
 import { topicsFor } from '../curriculum'
@@ -34,16 +34,13 @@ function weekStart(): string {
 async function missionState(db: D1Database, owner: string): Promise<MissionsDay> {
   const day = dayKey()
   const week = weekStart()
+  const weekMs = Date.parse(`${week}T00:00:00-03:00`) || now()
+  const weekDaysSql = studyDaysSql([owner], { since: { day: week, ms: weekMs } })
   const [challenge, sessions, reviewed, weekDays, claimed] = await db.batch([
     db.prepare(`SELECT 1 AS ok FROM activity_scores WHERE owner_sub = ? AND day = ?`).bind(owner, day),
     db.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE owner_sub = ? AND date(created_at / 1000, 'unixepoch') = ?`).bind(owner, day),
     db.prepare(`SELECT COUNT(DISTINCT card_id) AS n FROM card_progress WHERE owner_sub = ? AND last_seen IS NOT NULL AND date(last_seen / 1000, 'unixepoch') = ?`).bind(owner, day),
-    db.prepare(
-      `SELECT COUNT(DISTINCT day) AS n FROM (
-         SELECT day FROM activity_scores WHERE owner_sub = ? AND day >= ?
-         UNION SELECT date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub = ? AND created_at >= ?
-       )`,
-    ).bind(owner, week, owner, Date.parse(`${week}T00:00:00-03:00`) || now()),
+    db.prepare(`SELECT COUNT(DISTINCT day) AS n FROM (${weekDaysSql.sql})`).bind(...weekDaysSql.params),
     db.prepare(`SELECT achievement_id FROM reward_awards WHERE owner_sub = ? AND achievement_id LIKE 'mission-%'`).bind(owner),
   ])
   const claimedSet = new Set((claimed.results as { achievement_id: string }[]).map((r) => r.achievement_id))
@@ -150,21 +147,115 @@ const mockSlug = (value: string) => {
   return slug || 'foco'
 }
 
+// --- Caderno de erros ---
+
+/** As questões erradas guardadas (mais recentes primeiro) + o resumo por
+ *  matéria/tópico — o que mais errou, que também alimenta o simulado dos erros. */
+study.get('/mistakes', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const [rows, groups] = await db.batch([
+    db
+      .prepare(
+        `SELECT id, day, subject, topic, prompt, options, chosen, answer, explanation, created_at
+         FROM mistakes WHERE owner_sub = ? ORDER BY created_at DESC, id DESC LIMIT 60`,
+      )
+      .bind(owner),
+    db
+      .prepare(
+        `SELECT subject, topic, COUNT(*) AS n FROM mistakes WHERE owner_sub = ?
+         GROUP BY subject, topic ORDER BY n DESC, subject ASC LIMIT 8`,
+      )
+      .bind(owner),
+  ])
+  type Row = {
+    id: string
+    day: string
+    subject: string
+    topic: string
+    prompt: string
+    options: string
+    chosen: number
+    answer: number
+    explanation: string | null
+    created_at: number
+  }
+  const items = (rows.results as Row[]).map((r) => {
+    let options: string[] = []
+    try {
+      const parsed: unknown = JSON.parse(r.options)
+      if (Array.isArray(parsed)) options = parsed.filter((o): o is string => typeof o === 'string')
+    } catch {
+      /* linha malformada: mostra sem alternativas */
+    }
+    return {
+      id: r.id,
+      day: r.day,
+      subject: r.subject,
+      topic: r.topic,
+      prompt: r.prompt,
+      options,
+      chosen: Number(r.chosen),
+      answer: Number(r.answer),
+      explanation: r.explanation,
+      createdAt: Number(r.created_at),
+    }
+  })
+  const topics = (groups.results as { subject: string; topic: string; n: number }[]).map((r) => ({
+    subject: r.subject,
+    topic: r.topic,
+    count: Number(r.n),
+  }))
+  return privateJson(c, { items, topics })
+})
+
+/** Tira uma questão do caderno (ele já revisou / não faz mais sentido). */
+study.delete('/mistakes/:id', async (c) => {
+  const db = c.get('db')
+  await db.prepare(`DELETE FROM mistakes WHERE owner_sub = ? AND id = ?`).bind(c.get('user').sub, c.req.param('id')).run()
+  return privateJson(c, { ok: true })
+})
+
 /** Today's mock exam (10 questions, cached per day) + recent attempts.
  *  Aceita ?subject=&topic= para o aluno escolher matéria e conteúdo: cada
- *  combinação é guardada por dia, então repetir não custa chamada de IA. */
+ *  combinação é guardada por dia, então repetir não custa chamada de IA.
+ *  ?focus=errors monta o simulado a partir do caderno de erros (tópicos que
+ *  mais erraram), com cache próprio do dia. */
 study.get('/mock', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const day = dayKey()
 
+  const wantsErrors = (c.req.query('focus') ?? '') === 'errors'
   const subjectRaw = c.req.query('subject') ?? ''
   const topicRaw = (c.req.query('topic') ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)
-  const subject = (SUBJECTS as readonly string[]).includes(subjectRaw) ? subjectRaw : null
-  const topic = topicRaw.length >= 2 ? topicRaw : null
-  const focus = { subject, topic }
-  const cacheDay =
-    subject || topic ? `mock-${day}-${[subject ?? '', topic ?? ''].filter(Boolean).map(mockSlug).join('-')}` : `mock-${day}`
+  const subject = wantsErrors ? null : (SUBJECTS as readonly string[]).includes(subjectRaw) ? subjectRaw : null
+  const topic = wantsErrors ? null : topicRaw.length >= 2 ? topicRaw : null
+
+  // Simulado dos erros: os tópicos que mais aparecem no caderno de erros.
+  const groups = wantsErrors
+    ? await db
+        .prepare(
+          `SELECT subject, topic, COUNT(*) AS n FROM mistakes WHERE owner_sub = ?
+           GROUP BY subject, topic ORDER BY n DESC, subject ASC LIMIT 5`,
+        )
+        .bind(owner)
+        .all<{ subject: string; topic: string; n: number }>()
+    : null
+  const errorTopics = (groups?.results ?? []).map((r) => `${r.subject} — ${r.topic}`)
+  if (wantsErrors && errorTopics.length === 0) {
+    return c.json(
+      { error: 'no_mistakes', message: 'Seu caderno de erros está vazio — resolva o desafio do dia e volte aqui para montar este simulado.' },
+      400,
+    )
+  }
+
+  const focus = { subject, topic, errors: errorTopics }
+  const cacheDay = wantsErrors
+    ? `mock-${day}-erros`
+    : subject || topic
+      ? `mock-${day}-${[subject ?? '', topic ?? ''].filter(Boolean).map(mockSlug).join('-')}`
+      : `mock-${day}`
 
   const [cached, attempts, generated] = await db.batch([
     db.prepare(`SELECT questions FROM activities WHERE owner_sub = ? AND day = ?`).bind(owner, cacheDay),
@@ -197,8 +288,9 @@ study.get('/mock', async (c) => {
   }
 
   const lines = await profileLines(db, owner)
-  const focusLine =
-    subject || topic
+  const focusLine = wantsErrors
+    ? `Foco pedido pelo aluno: refazer o que ele errou. As 10 perguntas devem cobrir exatamente estes tópicos do caderno de erros dele: ${errorTopics.join('; ')}. Nível do ano dele.`
+    : subject || topic
       ? `Foco pedido pelo aluno: ${subject ? `somente a matéria ${subject}` : 'qualquer matéria'}${topic ? `, conteúdo específico "${topic}"` : ''}. As 10 perguntas devem ser todas desse foco, no nível do ano dele.`
       : ''
   const result = await callModel(
@@ -396,12 +488,10 @@ async function weekActivity(db: D1Database, subs: string[]): Promise<Map<string,
   if (subs.length === 0) return out
   const ph = subs.map(() => '?').join(',')
   const since = now() - 7 * 86_400_000
+  const daySql = studyDaysSql(subs)
   const [weekRows, dayRows] = await db.batch([
     db.prepare(`SELECT owner_sub, COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub IN (${ph}) AND created_at >= ? GROUP BY owner_sub`).bind(...subs, since),
-    db.prepare(
-      `SELECT owner_sub, day FROM activity_scores WHERE owner_sub IN (${ph})
-       UNION SELECT owner_sub, date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub IN (${ph})`,
-    ).bind(...subs, ...subs),
+    db.prepare(`SELECT owner_sub, day FROM (${daySql.sql})`).bind(...daySql.params),
   ])
   const daysBy = new Map<string, Set<string>>()
   for (const row of dayRows.results as { owner_sub: string; day: string }[]) {
@@ -534,14 +624,12 @@ const WEEKLY_SYSTEM = [
 export async function weeklyDigest(db: D1Database, owner: string): Promise<{ facts: string; template: string; stats: FamilyWeek; days: string[] }> {
   const since = now() - 7 * 86_400_000
   const sinceDay = new Date(since).toISOString().slice(0, 10)
+  const daysSql = studyDaysSql([owner], { since: { day: sinceDay, ms: since } })
   const [sessions, challenges, mastered, days, books] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub = ? AND created_at >= ?`).bind(owner, since),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(correct), 0) AS c, COALESCE(SUM(total), 0) AS t FROM activity_scores WHERE owner_sub = ? AND day >= ?`).bind(owner, sinceDay),
     db.prepare(`SELECT COUNT(*) AS n FROM card_progress WHERE owner_sub = ? AND mastery >= 80`).bind(owner),
-    db.prepare(
-      `SELECT DISTINCT date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub = ? AND created_at >= ?
-       UNION SELECT day FROM activity_scores WHERE owner_sub = ? AND day >= ?`,
-    ).bind(owner, since, owner, sinceDay),
+    db.prepare(`SELECT DISTINCT day FROM (${daysSql.sql})`).bind(...daysSql.params),
     db.prepare(`SELECT COUNT(*) AS n FROM book_picks WHERE owner_sub = ? AND day >= ?`).bind(owner, sinceDay),
   ])
   const minutes = Math.round(Number((sessions.results[0] as { ms: number }).ms) / 60_000)

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
-import { now, streakWithShield } from '../db'
+import { now, streakWithShield, studyDays } from '../db'
 import type { AppContext } from '../env'
 import { ACHIEVEMENTS, AVATARS, THEMES, type RewardsState } from '../../shared/types'
 
@@ -28,7 +28,7 @@ type Aggregates = {
 
 /** Everything the achievements measure, in a single batch (streak = longest run). */
 async function aggregates(db: D1Database, owner: string): Promise<Aggregates> {
-  const [sessions, mastered, decks, challenge, play, extras, goals, days, mocks, essays, missions] = await db.batch([
+  const [sessions, mastered, decks, challenge, play, extras, goals, mocks, essays, missions] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub = ?`).bind(owner),
     db.prepare(`SELECT COUNT(*) AS n FROM card_progress WHERE owner_sub = ? AND mastery >= 80`).bind(owner),
     db.prepare(`SELECT COUNT(*) AS n FROM decks WHERE owner_sub = ?`).bind(owner),
@@ -40,17 +40,11 @@ async function aggregates(db: D1Database, owner: string): Promise<Aggregates> {
     db.prepare(`SELECT COALESCE(SUM(plays), 0) AS n FROM play_logs WHERE owner_sub = ?`).bind(owner),
     db.prepare(`SELECT COUNT(DISTINCT kind) AS n FROM extra_scores WHERE owner_sub = ?`).bind(owner),
     db.prepare(`SELECT COUNT(*) AS n FROM goals WHERE owner_sub = ? AND completed = 1`).bind(owner),
-    db
-      .prepare(
-        `SELECT DISTINCT date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub = ?
-         UNION SELECT day FROM activity_scores WHERE owner_sub = ?`,
-      )
-      .bind(owner, owner),
     db.prepare(`SELECT COUNT(*) AS n FROM mock_scores WHERE owner_sub = ?`).bind(owner),
     db.prepare(`SELECT COUNT(*) AS n FROM essays WHERE owner_sub = ?`).bind(owner),
     db.prepare(`SELECT COUNT(*) AS n FROM reward_awards WHERE owner_sub = ? AND achievement_id LIKE 'mission-%'`).bind(owner),
   ])
-  const streak = await streakWithShield(db, owner, new Set((days.results as { day: string }[]).map((r) => r.day)))
+  const streak = await streakWithShield(db, owner, await studyDays(db, owner))
   return {
     sessions: Number((sessions.results[0] as { n: number }).n),
     minutes: Math.round(Number((sessions.results[0] as { ms: number }).ms) / 60_000),

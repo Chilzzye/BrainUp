@@ -4,8 +4,8 @@ import { Camera, Check, PartyPopper, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { Button, Field, Select, Spinner } from '../components/ui'
-import { api, ApiError, useMe } from '../lib/api'
+import { Button, Card, Field, Select, Spinner } from '../components/ui'
+import { api, ApiError, useMe, useMistakes } from '../lib/api'
 import { cx } from '../lib/cx'
 import { ExtraPlayer, ExtraSection } from './Extras'
 import type { ActivityDay, ExtraActivityKind } from '../../shared/types'
@@ -26,6 +26,9 @@ export function ActivitiesPage() {
   const [index, setIndex] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
   const [results, setResults] = useState<boolean[]>([])
+  // O que ele marcou em cada questão (índice) — nas erradas isso vai para o
+  // caderno de erros junto do enunciado.
+  const [picks, setPicks] = useState<number[]>([])
   const [saving, setSaving] = useState(false)
   const [extra, setExtra] = useState<ExtraActivityKind | null>(null)
 
@@ -39,9 +42,19 @@ export function ActivitiesPage() {
     setSaving(true)
     try {
       // Por questão (matéria/tópico/acerto): alimenta o mapa da aba Trilha.
-      const items = questions.map((q, i) => ({ subject: q.subject, topic: q.topic, ok: results[i] === true }))
+      // Nas erradas vai também enunciado, alternativas, o que ele marcou e a
+      // resposta certa — é isso que o caderno de erros guarda no servidor.
+      const items = questions.map((q, i) => ({
+        subject: q.subject,
+        topic: q.topic,
+        ok: results[i] === true,
+        ...(results[i] === true
+          ? {}
+          : { prompt: q.prompt, options: q.options, chosen: picks[i] ?? -1, answer: q.answer, explanation: q.explanation }),
+      }))
       await api('/activities/score', { method: 'POST', json: { correct: finalCorrect, total, items } })
       await client.invalidateQueries({ queryKey: ['activity'] })
+      await client.invalidateQueries({ queryKey: ['mistakes'] })
     } catch {
       // The run stays on screen even if the save fails; the next try re-sends.
     } finally {
@@ -54,6 +67,7 @@ export function ActivitiesPage() {
     const next = [...results, option === question.answer]
     setPicked(option)
     setResults(next)
+    setPicks((p) => [...p, option])
     if (index + 1 >= total) void saveScore(next.filter(Boolean).length)
   }
 
@@ -67,6 +81,7 @@ export function ActivitiesPage() {
     setIndex(0)
     setPicked(null)
     setResults([])
+    setPicks([])
   }
 
   /** Troca a matéria e volta para a tela inicial do desafio. */
@@ -77,6 +92,7 @@ export function ActivitiesPage() {
     setIndex(0)
     setPicked(null)
     setResults([])
+    setPicks([])
   }
 
   // Number keys answer, as in the Aprender mode.
@@ -273,7 +289,72 @@ export function ActivitiesPage() {
         </div>
       )}
 
+      {!extra && (finished || !playing) && <MistakesSection />}
       {!extra && <ExtraSection onPlay={setExtra} />}
     </div>
+  )
+}
+
+/** Caderno de erros: o que ele errou no desafio, com a resposta certa — e o
+ *  atalho para um simulado montado a partir desses mesmos erros. */
+function MistakesSection() {
+  const client = useQueryClient()
+  const { data, isLoading } = useMistakes()
+  const items = data?.items ?? []
+  const topics = data?.topics ?? []
+  if (isLoading || items.length === 0) return null
+
+  async function remove(id: string) {
+    try {
+      await api(`/study/mistakes/${id}`, { method: 'DELETE' })
+      await client.invalidateQueries({ queryKey: ['mistakes'] })
+    } catch {
+      // A linha continua na tela e ele pode tentar de novo.
+    }
+  }
+
+  return (
+    <Card className="mt-5 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[14.5px] font-semibold">Caderno de erros</p>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {items.length} {items.length === 1 ? 'questão para revisar' : 'questões para revisar'}
+            {topics.length > 0 ? ` — mais erros em ${topics[0].subject} (${topics[0].topic})` : ''}. Dá para virar um simulado.
+          </p>
+        </div>
+        <Link
+          to="/pratica?tab=simulado&focus=errors"
+          className="inline-flex h-9 shrink-0 items-center rounded-control bg-accent px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+        >
+          Praticar estes erros
+        </Link>
+      </div>
+
+      <ul className="mt-4 grid gap-2.5">
+        {items.slice(0, 8).map((m) => (
+          <li key={m.id} className="rounded-card border border-line bg-surface p-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+              {m.subject} · {m.topic}
+            </p>
+            <p className="mt-1 text-[13.5px] leading-snug">{m.prompt}</p>
+            <p className="mt-2 text-[12.5px]">
+              <span className="font-medium text-danger">Você: {m.options[m.chosen] ?? '—'}</span>
+              <span className="text-faint"> · </span>
+              <span className="font-medium text-success">Certo: {m.options[m.answer] ?? '—'}</span>
+            </p>
+            {m.explanation && <p className="mt-1 text-[12.5px] text-muted">{m.explanation}</p>}
+            <button
+              type="button"
+              onClick={() => void remove(m.id)}
+              className="mt-2 text-[12px] font-medium text-muted transition-colors hover:text-danger"
+            >
+              Tirar do caderno
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length > 8 && <p className="mt-3 text-[12px] text-faint">Mostrando as 8 mais recentes de {items.length}.</p>}
+    </Card>
   )
 }

@@ -20,7 +20,7 @@ export function Deck() {
   const { id } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
-  const { data, isLoading } = useDeck(id)
+  const { data, isLoading, error } = useDeck(id)
   const { data: me } = useMe()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -34,10 +34,29 @@ export function Deck() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [imageTarget, setImageTarget] = useState<string | null>(null)
 
-  if (isLoading || !data) {
+  if (isLoading) {
     return (
       <div className="grid min-h-[50vh] place-items-center">
         <Spinner />
+      </div>
+    )
+  }
+  // Baralho inexistente (ou apagado): sem isto a página ficava em loading para
+  // sempre, porque `data` nunca chega quando a API responde 404.
+  if (!data || error) {
+    return (
+      <div className="grid min-h-[50vh] place-items-center text-center">
+        <div>
+          <p className="text-[44px]">🧩</p>
+          <h1 className="mt-3 text-[24px] font-bold tracking-tight">Baralho não encontrado</h1>
+          <p className="mt-2 max-w-sm text-[14px] text-muted">
+            {error?.message ?? 'Este baralho não existe ou foi apagado.'}
+          </p>
+          <Button className="mt-5" onClick={() => navigate('/cartoes')}>
+            <ArrowLeft />
+            Voltar para Cartões
+          </Button>
+        </div>
       </div>
     )
   }

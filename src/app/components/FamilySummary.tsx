@@ -7,9 +7,16 @@ import type { FamilyWeek } from '../../shared/types'
 
 type WeeklyPayload = { summary: string; stats: FamilyWeek }
 
+type Generated = { summary: string; stats: FamilyWeek }
+
 /** Resumo da semana + números, compartilhados pelo card da Home e pela
  *  página da Família (a mesma chave de cache vira uma chamada só).
- *  O texto já vem pronto na leitura — a família consulta sem clicar. */
+ *  O texto já vem pronto na leitura — a família consulta sem clicar.
+ *
+ *  O texto gerado pela IA vem junto dos números da época em que foi gerado:
+ *  se os números mudarem (novo dia de estudo, lista nova), o texto antigo some
+ *  e volta o resumo calculado — senão o parágrafo e a grade ficariam contando
+ *  histórias diferentes. */
 export function useWeeklySummary() {
   const toast = useToast()
   const digest = useQuery({
@@ -17,22 +24,27 @@ export function useWeeklySummary() {
     queryFn: () => api<WeeklyPayload>('/study/weekly'),
     staleTime: 60_000,
   })
-  const [text, setText] = useState<string | null>(null)
+  const [generated, setGenerated] = useState<Generated | null>(null)
 
   const generate = useApiMutation(
-    () => api<{ summary: string; generated: boolean }>('/study/weekly', { method: 'POST' }),
+    () => api<Generated & { generated: boolean }>('/study/weekly', { method: 'POST' }),
     [],
     {
       onSuccess: (result) => {
-        setText(result.summary)
+        setGenerated({ summary: result.summary, stats: result.stats })
         if (!result.generated) toast('Resumo montado com os seus números')
       },
     },
   )
 
+  const stats = digest.data?.stats ?? null
+  const sameNumbers = Boolean(
+    generated && stats && (Object.keys(stats) as (keyof FamilyWeek)[]).every((key) => generated.stats[key] === stats[key]),
+  )
+
   return {
-    summary: text ?? digest.data?.summary ?? null,
-    stats: digest.data?.stats ?? null,
+    summary: (sameNumbers ? generated?.summary : null) ?? digest.data?.summary ?? null,
+    stats,
     isLoading: digest.isLoading,
     generate,
     error: generate.error,

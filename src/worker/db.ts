@@ -250,6 +250,26 @@ const SCHEMA = [
     topic TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS mock_scores_owner ON mock_scores(owner_sub, created_at DESC)`,
+  // Caderno de erros: cada questão errada no desafio do dia, com enunciado,
+  // opções, o que ele marcou e a resposta certa. Alimenta a revisão e o
+  // simulado montado a partir dos próprios erros (últimas 60 questões).
+  `CREATE TABLE IF NOT EXISTS mistakes (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    topic TEXT NOT NULL DEFAULT 'geral',
+    prompt TEXT NOT NULL,
+    options TEXT NOT NULL,
+    chosen INTEGER NOT NULL,
+    answer INTEGER NOT NULL,
+    explanation TEXT,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS mistakes_owner ON mistakes(owner_sub, created_at DESC)`,
+  // A mesma questão errada de novo (ou um desafio refazer) atualiza a linha
+  // em vez de duplicar o caderno.
+  `CREATE UNIQUE INDEX IF NOT EXISTS mistakes_owner_prompt ON mistakes(owner_sub, prompt)`,
   // Redações corrigidas pela IA (nota total 0–1000 pelas 5 competências).
   `CREATE TABLE IF NOT EXISTS essays (
     id TEXT PRIMARY KEY,
@@ -634,4 +654,82 @@ export function streakFrom(days: Set<string>): { current: number; longest: numbe
     previous = day
   }
   return { current, longest: Math.max(longest, current) }
+}
+
+/* ----------------------- Dias de estudo (régua única) ----------------------- */
+
+/**
+ * O que conta como um "dia de estudo": qualquer registro real de atividade —
+ * desafio do dia, sessão de cartões, atividade extra (Associar/Ordenar/
+ * Classificar), simulado e redação.
+ *
+ * Cada tela montava essa lista por conta própria (e sempre só com desafio +
+ * sessão), então os números divergiam entre si e ficavam abaixo da realidade:
+ * quem estudou um dia e fez um simulado no outro aparecia com 1 dia no boletim
+ * da família, na missão semanal e na sequência. Todas as contagens passam por
+ * aqui para baterem.
+ */
+const STUDY_DAY_SOURCES = [
+  { table: 'activity_scores', day: 'day', direct: true },
+  { table: 'extra_scores', day: 'day', direct: true },
+  { table: 'mock_scores', day: 'day', direct: true },
+  { table: 'sessions', day: `date(created_at / 1000, 'unixepoch')`, direct: false },
+  { table: 'essays', day: `date(created_at / 1000, 'unixepoch')`, direct: false },
+] as const
+
+export type StudyDaysRange = {
+  /** Nas fontes com dia próprio vira `day >= since.day`; nas outras, `created_at >= since.ms`. */
+  since?: { day: string; ms: number }
+  /** Mesma régua no fim da janela (relatório mensal usa `day < fim`). */
+  until?: { day: string; ms: number }
+}
+
+/** União dos dias de estudo com dono e janela — usar como subquery:
+ *  `SELECT DISTINCT day FROM (${sql})`. Os params saem na mesma ordem. */
+export function studyDaysSql(owners: string[], range?: StudyDaysRange): { sql: string; params: (string | number)[] } {
+  const params: (string | number)[] = []
+  // Ninguém para contar: subquery vazia e válida (evita `IN ()`, que o SQLite rejeita).
+  if (owners.length === 0) return { sql: `SELECT NULL AS owner_sub, NULL AS day FROM sqlite_master WHERE 1 = 0`, params }
+  const list = owners.map(() => '?').join(',')
+  const branches = STUDY_DAY_SOURCES.map((source) => {
+    const where = [`owner_sub IN (${list})`]
+    owners.forEach((owner) => params.push(owner))
+    const at = source.direct ? 'day' : 'created_at'
+    if (range?.since) {
+      where.push(`${at} >= ?`)
+      params.push(source.direct ? range.since.day : range.since.ms)
+    }
+    if (range?.until) {
+      where.push(`${at} < ?`)
+      params.push(source.direct ? range.until.day : range.until.ms)
+    }
+    return `SELECT owner_sub, ${source.day} AS day FROM ${source.table} WHERE ${where.join(' AND ')}`
+  })
+  return { sql: branches.join('\nUNION ALL '), params }
+}
+
+/** Dias de estudo por dono (janela opcional) numa consulta só. */
+export async function studyDaysByOwner(
+  db: D1Database,
+  owners: string[],
+  range?: StudyDaysRange,
+): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>()
+  if (owners.length === 0) return out
+  const { sql, params } = studyDaysSql(owners, range)
+  const rows = await db
+    .prepare(`SELECT DISTINCT owner_sub, day FROM (${sql})`)
+    .bind(...params)
+    .all<{ owner_sub: string; day: string }>()
+  for (const row of rows.results) {
+    if (!out.has(row.owner_sub)) out.set(row.owner_sub, new Set())
+    out.get(row.owner_sub)!.add(row.day)
+  }
+  return out
+}
+
+/** Dias de estudo de um dono (janela opcional). */
+export async function studyDays(db: D1Database, owner: string, range?: StudyDaysRange): Promise<Set<string>> {
+  const map = await studyDaysByOwner(db, [owner], range)
+  return map.get(owner) ?? new Set<string>()
 }

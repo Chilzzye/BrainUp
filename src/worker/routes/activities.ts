@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { AI_NOT_CONFIGURED, callModel, hasAi } from '../aiClient'
 import { privateJson } from '../auth'
-import { addTopicScore, now } from '../db'
+import { addTopicScore, id, now } from '../db'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
 import type { ActivityDay, ActivityQuestion, ExtraActivity } from '../../shared/types'
@@ -219,19 +219,58 @@ activities.post('/score', async (c) => {
       const itemSubject = typeof item.subject === 'string' && (SUBJECTS as readonly string[]).includes(item.subject) ? item.subject : ''
       const itemTopic = typeof item.topic === 'string' && item.topic.trim() ? item.topic.trim().slice(0, 60) : 'geral'
       if (!itemSubject || typeof item.ok !== 'boolean') return []
-      return [{ subject: itemSubject, topic: itemTopic, ok: item.ok }]
+      // Detalhes da questão: só vêm nas erradas — é o que guarda o caderno
+      // de erros (enunciado, opções, o que ele marcou e a resposta certa).
+      const prompt = typeof item.prompt === 'string' ? item.prompt.trim().slice(0, 600) : ''
+      const options = Array.isArray(item.options) ? item.options.filter((o): o is string => typeof o === 'string').slice(0, 8) : []
+      const chosen = typeof item.chosen === 'number' && Number.isInteger(item.chosen) ? item.chosen : -1
+      const answer = typeof item.answer === 'number' && Number.isInteger(item.answer) ? item.answer : -1
+      const explanation = typeof item.explanation === 'string' ? item.explanation.trim().slice(0, 400) : null
+      return [{ subject: itemSubject, topic: itemTopic, ok: item.ok, prompt, options, chosen, answer, explanation }]
     })
   const day = dayKey()
+  // Melhor do dia: fica a tentativa de MAIOR taxa de acerto (o par `correct`/
+  // `total` tem de andar junto — gravar só o MAX do correct com o total da
+  // última tentativa daria placares como 3/2). Empate de taxa: vence quem tem
+  // mais acertos. Se a nova tentativa não é melhor, a linha fica como está.
   await db
     .prepare(
       `INSERT INTO activity_scores (owner_sub, day, correct, total, created_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(owner_sub, day) DO UPDATE SET correct = MAX(activity_scores.correct, excluded.correct), total = excluded.total`,
+       ON CONFLICT(owner_sub, day) DO UPDATE SET correct = excluded.correct, total = excluded.total
+       WHERE excluded.correct * activity_scores.total > activity_scores.correct * excluded.total
+          OR (excluded.correct * activity_scores.total = activity_scores.correct * excluded.total AND excluded.correct > activity_scores.correct)`,
     )
     .bind(owner, day, correct, total, now())
     .run()
   const row = await db.prepare(`SELECT correct, total FROM activity_scores WHERE owner_sub = ? AND day = ?`).bind(owner, day).first<{ correct: number; total: number }>()
   for (const item of items) await addTopicScore(db, owner, item.subject, item.topic, item.ok ? 1 : 0, 1)
-  return privateJson(c, { score: { correct: Number(row?.correct ?? correct), total: Number(row?.total ?? total) } })
+
+  // Caderno de erros: só as erradas, com a questão inteira. A mesma questão
+  // reaparece = atualiza a linha (índice único dono+enunciado), não duplica.
+  const wrong = items.filter((item) => !item.ok && item.prompt.length >= 8 && item.options.length >= 2 && item.answer >= 0 && item.answer < item.options.length)
+  for (const item of wrong) {
+    await db
+      .prepare(
+        `INSERT INTO mistakes (id, owner_sub, day, subject, topic, prompt, options, chosen, answer, explanation, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(owner_sub, prompt) DO UPDATE SET day = excluded.day, subject = excluded.subject, topic = excluded.topic,
+           options = excluded.options, chosen = excluded.chosen, answer = excluded.answer, explanation = excluded.explanation,
+           created_at = excluded.created_at`,
+      )
+      .bind(id(), owner, day, item.subject, item.topic, item.prompt, JSON.stringify(item.options), item.chosen, item.answer, item.explanation, now())
+      .run()
+  }
+  if (wrong.length > 0) {
+    // Teto do caderno: fica só as 60 questões erradas mais recentes.
+    await db
+      .prepare(
+        `DELETE FROM mistakes WHERE owner_sub = ? AND id NOT IN (SELECT id FROM mistakes WHERE owner_sub = ? ORDER BY created_at DESC, id DESC LIMIT 60)`,
+      )
+      .bind(owner, owner)
+      .run()
+  }
+
+  return privateJson(c, { score: { correct: Number(row?.correct ?? correct), total: Number(row?.total ?? total) }, mistakes: wrong.length })
 })
 
 // --- Extra activities: three tap-based formats next to the daily challenge. ---
@@ -411,10 +450,13 @@ activities.post('/extra-score', async (c) => {
       /* payload ilegível: registra sem matéria */
     }
   }
+  // Mesma régua do desafio do dia: melhor taxa do dia, com o par intacto.
   await db
     .prepare(
       `INSERT INTO extra_scores (owner_sub, day, kind, subject, correct, total, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(owner_sub, day, kind) DO UPDATE SET correct = MAX(extra_scores.correct, excluded.correct), total = excluded.total, created_at = excluded.created_at`,
+       ON CONFLICT(owner_sub, day, kind) DO UPDATE SET correct = excluded.correct, total = excluded.total, created_at = excluded.created_at
+       WHERE excluded.correct * extra_scores.total > extra_scores.correct * excluded.total
+          OR (excluded.correct * extra_scores.total = extra_scores.correct * excluded.total AND excluded.correct > extra_scores.correct)`,
     )
     .bind(owner, day, kind, subject.slice(0, 60), correct, total, now())
     .run()

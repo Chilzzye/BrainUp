@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, XCircle } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 
 import { subjectsForYear, type MockAttempt } from '../../shared/types'
 import { Button, Card, Field, Select, Skeleton, Spinner, useToast } from '../components/ui'
@@ -8,7 +9,13 @@ import { api, useApiMutation, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
 
 type Question = { kind: string; subject: string; prompt: string; options: string[]; answer: number; explanation: string }
-type MockPayload = { day: string; questions: Question[]; attempts: MockAttempt[]; focus: { subject: string | null; topic: string | null } }
+type MockPayload = {
+  day: string
+  questions: Question[]
+  attempts: MockAttempt[]
+  /** Foco confirmado pelo servidor; `errors` traz os tópicos dos erros. */
+  focus: { subject: string | null; topic: string | null; errors: string[] }
+}
 /** Matéria + conteúdo escolhidos pelo aluno para montar o simulado. */
 type Focus = { subject: string; topic: string }
 
@@ -23,10 +30,28 @@ export function Simulado() {
   const [draftSubject, setDraftSubject] = useState('')
   const [draftTopic, setDraftTopic] = useState('')
 
+  // Chegou do caderno de erros (?focus=errors): o simulado sai dos tópicos
+  // que ele mais errou em vez do simulado do dia.
+  const [search, setSearch] = useSearchParams()
+  const [mode, setMode] = useState<'day' | 'errors'>(search.get('focus') === 'errors' ? 'errors' : 'day')
+
+  /** Sai do foco "meus erros" e tira o parâmetro da URL (mantém a aba). */
+  function dropErrorsParam() {
+    if (search.get('focus')) setSearch({ tab: 'simulado' }, { replace: true })
+  }
+
+  /** Entra no simulado dos erros pelo próprio painel (mesmo rastro na URL). */
+  function enterErrors() {
+    setMode('errors')
+    setSearch({ tab: 'simulado', focus: 'errors' }, { replace: true })
+    resetExam()
+  }
+
   const { data, isLoading, error } = useQuery({
-    queryKey: ['mock', focus.subject, focus.topic],
+    queryKey: ['mock', mode, focus.subject, focus.topic],
     queryFn: () => {
       const params = new URLSearchParams()
+      if (mode === 'errors') params.set('focus', 'errors')
       if (focus.subject) params.set('subject', focus.subject)
       if (focus.topic) params.set('topic', focus.topic)
       const query = params.toString()
@@ -60,7 +85,9 @@ export function Simulado() {
   /** Troca o foco (matéria/conteúdo) e recomeça o simulado do zero. */
   function applyFocus() {
     const next = { subject: draftSubject.trim(), topic: draftTopic.trim() }
-    if (next.subject === focus.subject && next.topic === focus.topic) return
+    if (next.subject === focus.subject && next.topic === focus.topic && mode === 'day') return
+    setMode('day')
+    dropErrorsParam()
     setFocus(next)
     resetExam()
   }
@@ -68,15 +95,20 @@ export function Simulado() {
   function clearFocus() {
     setDraftSubject('')
     setDraftTopic('')
-    if (!focus.subject && !focus.topic) return
+    const wasErrors = mode === 'errors'
+    if (!wasErrors && !focus.subject && !focus.topic) return
+    setMode('day')
+    dropErrorsParam()
     setFocus({ subject: '', topic: '' })
     resetExam()
   }
 
   // O servidor decide o foco de verdade (ignora matéria fora da lista):
   // mostramos o que ele confirmou, caindo no pedido local enquanto carrega.
-  const shownFocus = data?.focus ?? focus
-  const hasFocus = Boolean(shownFocus.subject || shownFocus.topic)
+  const shownFocus = data?.focus ?? { subject: focus.subject || null, topic: focus.topic || null, errors: [] as string[] }
+  const inErrors = mode === 'errors'
+  const errorTopics = inErrors ? shownFocus.errors : []
+  const hasFocus = inErrors || Boolean(shownFocus.subject || shownFocus.topic)
   const subjects = subjectsForYear(me?.schoolYear ?? null)
   const picker = (
     <Card className="mt-5 p-4">
@@ -109,14 +141,22 @@ export function Simulado() {
         {hasFocus ? (
           <>
             <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[11.5px] font-semibold text-accent">
-              Foco: {[shownFocus.subject, shownFocus.topic].filter(Boolean).join(' · ')}
+              Foco:{' '}
+              {inErrors
+                ? `meus erros${errorTopics.length ? ` — ${errorTopics.slice(0, 2).join(', ')}${errorTopics.length > 2 ? '…' : ''}` : ''}`
+                : [shownFocus.subject, shownFocus.topic].filter(Boolean).join(' · ')}
             </span>
             <button type="button" onClick={clearFocus} className="text-[12.5px] font-medium text-muted transition-colors hover:text-accent">
               Voltar ao simulado do dia
             </button>
           </>
         ) : (
-          <p className="text-[12.5px] text-faint">Sem foco, o simulado do dia mistura as matérias do seu ano.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-[12.5px] text-faint">Sem foco, o simulado do dia mistura as matérias do seu ano.</p>
+            <button type="button" onClick={enterErrors} className="text-[12.5px] font-medium text-accent transition-colors hover:underline">
+              Praticar meus erros
+            </button>
+          </div>
         )}
       </div>
     </Card>
@@ -201,7 +241,7 @@ export function Simulado() {
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-[26px] font-bold tracking-[-0.02em]">Simulado {hasFocus ? 'focado' : 'do dia'} 📝</h1>
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">Simulado {inErrors ? 'dos meus erros' : hasFocus ? 'focado' : 'do dia'} 📝</h1>
         <span className="text-[13px] text-muted tabular-nums">
           {index + 1} de {questions.length}
         </span>

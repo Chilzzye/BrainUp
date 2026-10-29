@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
-import { id, now, streakWithShield } from '../db'
+import { id, now, streakWithShield, studyDaysSql } from '../db'
 import type { AppContext } from '../env'
 import { assignmentStatus, SCHOOL_YEARS, type Assignment, type AssignmentStatus, type ClassStudentDetail, type ClassStudentSummary, type MonthlyReport, type MonthlyReportItem, type MonthlyReportTotals, type SchoolYear, type TeacherClass } from '../../shared/types'
 
@@ -171,19 +171,14 @@ function taskCounts(tasks: FollowUp['tasks']) {
   }
 }
 
-/** Todos os dias com atividade (sessões + desafios diários), por aluno. */
+/** Todos os dias com atividade do aluno (régua única do app: desafio,
+ *  sessão, extras, simulado e redação), por aluno. */
 function activityDayRows(db: D1Database, subs: string[]) {
-  const ph = placeholders(subs.length)
-  return db
-    .prepare(
-      `SELECT owner_sub, day FROM activity_scores WHERE owner_sub IN (${ph})
-       UNION
-       SELECT owner_sub, date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub IN (${ph})`,
-    )
-    .bind(...subs, ...subs)
+  const { sql, params } = studyDaysSql(subs)
+  return db.prepare(`SELECT owner_sub, day FROM (${sql})`).bind(...params)
 }
 
-/** Último acesso (sessão, desafio ou jogo), por aluno. */
+/** Último acesso (sessão, desafio, jogo, extra, simulado ou redação), por aluno. */
 function lastSeenRows(db: D1Database, subs: string[]) {
   const ph = placeholders(subs.length)
   return db
@@ -192,9 +187,12 @@ function lastSeenRows(db: D1Database, subs: string[]) {
         SELECT owner_sub, MAX(created_at) AS t FROM sessions WHERE owner_sub IN (${ph}) GROUP BY owner_sub
         UNION ALL SELECT owner_sub, MAX(created_at) FROM activity_scores WHERE owner_sub IN (${ph}) GROUP BY owner_sub
         UNION ALL SELECT owner_sub, MAX(created_at) FROM play_logs WHERE owner_sub IN (${ph}) GROUP BY owner_sub
+        UNION ALL SELECT owner_sub, MAX(created_at) FROM extra_scores WHERE owner_sub IN (${ph}) GROUP BY owner_sub
+        UNION ALL SELECT owner_sub, MAX(created_at) FROM mock_scores WHERE owner_sub IN (${ph}) GROUP BY owner_sub
+        UNION ALL SELECT owner_sub, MAX(created_at) FROM essays WHERE owner_sub IN (${ph}) GROUP BY owner_sub
       ) GROUP BY owner_sub`,
     )
-    .bind(...subs, ...subs, ...subs)
+    .bind(...subs, ...subs, ...subs, ...subs, ...subs, ...subs)
 }
 
 /** As turmas do professor, com o código e quantos alunos já entraram. */
@@ -365,19 +363,10 @@ teacher.get('/report', async (c) => {
 
   const ph = placeholders(subs.length)
   const classIds = [...new Set([...classOf.values()].map((k) => k.id))]
+  const monthDays = studyDaysSql(subs, { since: { day: start, ms: startMs }, until: { day: end, ms: endMs } })
   const [names, dayRows, minuteRows, challengeRows, bookRows, mockRows, dueRows, doneRows] = await db.batch([
     db.prepare(`SELECT owner_sub, display_name FROM users WHERE owner_sub IN (${ph})`).bind(...subs),
-    db
-      .prepare(
-        `SELECT owner_sub, COUNT(DISTINCT day) AS n FROM (
-           SELECT owner_sub, date(created_at / 1000, 'unixepoch') AS day FROM sessions
-             WHERE owner_sub IN (${ph}) AND created_at >= ? AND created_at < ?
-           UNION ALL
-           SELECT owner_sub, day FROM activity_scores
-             WHERE owner_sub IN (${ph}) AND day >= ? AND day < ?
-         ) GROUP BY owner_sub`,
-      )
-      .bind(...subs, startMs, endMs, ...subs, start, end),
+    db.prepare(`SELECT owner_sub, COUNT(DISTINCT day) AS n FROM (${monthDays.sql}) GROUP BY owner_sub`).bind(...monthDays.params),
     db
       .prepare(`SELECT owner_sub, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub IN (${ph}) AND created_at >= ? AND created_at < ? GROUP BY owner_sub`)
       .bind(...subs, startMs, endMs),

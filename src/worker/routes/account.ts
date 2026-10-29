@@ -2,25 +2,13 @@ import { Hono } from 'hono'
 
 import { authMode, privateJson } from '../auth'
 import { buildBaseDecks } from '../baseDecks'
-import { id, mapSession, now, streakWithShield, USER_TABLES, wipeUser } from '../db'
+import { id, mapSession, now, streakWithShield, studyDays, USER_TABLES, wipeUser } from '../db'
 import type { AppContext } from '../env'
 import { clearUser, freshStart, seedUser } from '../seed'
 import { newCode } from './teacher'
 import { INTERESTS, SCHOOL_LEVELS, SCHOOL_YEARS, SUBJECTS, THEMES, DEFAULT_THEME, subjectsForYear, type Appearance, type ExtraActivityKind, type Me, type SchoolLevel, type SchoolYear, type Stats, type TextSize } from '../../shared/types'
 
 export const account = new Hono<AppContext>()
-
-async function sessionDays(db: D1Database, owner: string): Promise<Set<string>> {
-  const rows = await db.prepare(`SELECT DISTINCT date(created_at / 1000, 'unixepoch') AS day FROM sessions WHERE owner_sub = ?`).bind(owner).all<{ day: string }>()
-  return new Set(rows.results.map((r) => r.day))
-}
-
-/** Days the student answered a daily challenge: same YYYY-MM-DD keys as
- *  sessions, so both count toward the study streak. */
-async function challengeDays(db: D1Database, owner: string): Promise<Set<string>> {
-  const rows = await db.prepare(`SELECT day FROM activity_scores WHERE owner_sub = ?`).bind(owner).all<{ day: string }>()
-  return new Set(rows.results.map((r) => r.day))
-}
 
 const cleanInterests = (value: unknown) =>
   [...new Set(Array.isArray(value) ? value.filter((i): i is string => typeof i === 'string' && (INTERESTS as readonly string[]).includes(i)) : [])].slice(0, INTERESTS.length)
@@ -85,7 +73,7 @@ account.get('/me', async (c) => {
   const idProfile = idRow?.results[0] as { school_name?: string | null; class_name?: string | null; student_number?: string | null } | undefined
   const body: Me = {
     user: { sub: user.sub, name: user.name, email: user.email, picture: user.picture },
-    streak: (await streakWithShield(db, user.sub, new Set([...(await sessionDays(db, user.sub)), ...(await challengeDays(db, user.sub))]))).current,
+    streak: (await streakWithShield(db, user.sub, await studyDays(db, user.sub))).current,
     seeded: Boolean(row.seeded_at),
     onboarded: Boolean((profile.results[0] as { onboarded_at: number | null } | undefined)?.onboarded_at),
     role:
@@ -536,15 +524,7 @@ account.get('/stats', async (c) => {
     })
     cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
-  const streak = await streakWithShield(
-    db,
-    owner,
-    new Set(
-      (days.results as { day: string }[])
-        .map((r) => r.day)
-        .concat([...(await sessionDays(db, owner))], (challengeRows.results as { day: string }[]).map((r) => r.day)),
-    ),
-  )
+  const streak = await streakWithShield(db, owner, await studyDays(db, owner))
   const body: Stats = {
     streak: streak.current,
     longestStreak: streak.longest,

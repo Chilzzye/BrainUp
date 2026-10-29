@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { Assignment, Card, ClassStudentDetail, ClassStudentSummary, Deck, Me, MissionsDay, RankingBoard, RewardsState, Session, SessionResult, Stats, StudyMode, TeacherClass } from '../../shared/types'
+import type { Assignment, Card, ClassStudentDetail, ClassStudentSummary, Deck, Me, MistakesNotebook, MissionsDay, RankingBoard, RewardsState, Session, SessionResult, Stats, StudyMode, TeacherClass } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -42,6 +42,9 @@ export const useDeck = (id: string | undefined) =>
     queryKey: ['deck', id],
     queryFn: () => api<{ deck: Deck; cards: Card[]; sessions: Session[] }>(`/decks/${id}`),
     enabled: Boolean(id),
+    // 404 não se repete: baralho que não existe mostra o aviso na hora, em vez
+    // de três tentativas (≈3 s de loading) antes de desistir.
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 3,
   })
 export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/stats') })
 
@@ -75,6 +78,10 @@ export const useMissions = () => useQuery({ queryKey: ['missions'], queryFn: () 
 /** Tarefas lançadas pelo professor nas turmas deste aluno. */
 export const useAssignments = () =>
   useQuery({ queryKey: ['assignments'], queryFn: () => api<{ items: Assignment[] }>('/study/assignments'), staleTime: 15_000 })
+
+/** Caderno de erros: questões erradas do desafio, para revisar e praticar. */
+export const useMistakes = () =>
+  useQuery({ queryKey: ['mistakes'], queryFn: () => api<MistakesNotebook>('/study/mistakes'), staleTime: 30_000 })
 
 /** Ranking da turma ou global (últimos 7 dias). */
 export const useRanking = (scope: 'class' | 'global') =>

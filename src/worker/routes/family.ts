@@ -127,12 +127,16 @@ family.get('/report', async (c) => {
 
   const userRow = await db.prepare(`SELECT display_name FROM users WHERE owner_sub = ?`).bind(studentSub).first<{ display_name: string | null }>()
   const [digest, tasks] = await Promise.all([weeklyDigest(db, studentSub), assignmentsFor(db, studentSub)])
-  // Última atividade, mesma régua do painel do professor (sessões, desafios e
-  // jogos): é o que alimenta o alerta "há mais de 3 dias sem estudar".
+  // Última atividade, mesma régua do painel do professor: sessões, desafios,
+  // jogos, extras, simulados e redações — é o que alimenta o alerta
+  // "há mais de 3 dias sem estudar", e quem só fez um simulado também estudou.
   const seen = await db.batch([
     db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM sessions WHERE owner_sub = ?`).bind(studentSub),
     db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM activity_scores WHERE owner_sub = ?`).bind(studentSub),
     db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM play_logs WHERE owner_sub = ?`).bind(studentSub),
+    db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM extra_scores WHERE owner_sub = ?`).bind(studentSub),
+    db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM mock_scores WHERE owner_sub = ?`).bind(studentSub),
+    db.prepare(`SELECT COALESCE(MAX(created_at), 0) AS t FROM essays WHERE owner_sub = ?`).bind(studentSub),
   ])
   const lastSeen = seen.reduce((max, result) => {
     const t = Number((result.results[0] as { t?: number } | undefined)?.t ?? 0)
