@@ -67,7 +67,10 @@ function planFor(env: ProviderEnv, which: ProviderName): Plan | null {
     const geminiKey = geminiKeyOf(env)
     if (geminiKey) {
       const endpoint = (env.AI_ENDPOINT ?? GEMINI_ENDPOINT).replace(/\/+$/, '')
-      const primary = env.AI_MODEL ?? 'gemini-3.8-flash'
+      // 3.6 na frente: nas sondagens ao vivo a 3.8 estourou o tempo de 20 s
+      // duas vezes (chamada de 44 s no total) e 3.6 respondeu na hora. A 3.8
+      // fica como reserva, por ordem de modelo mais capaz.
+      const primary = env.AI_MODEL ?? 'gemini-3.6-flash'
       const fallback = primary === 'gemini-3.6-flash' ? 'gemini-3.8-flash' : 'gemini-3.6-flash'
       return { endpoint, key: geminiKey, models: [primary, fallback] }
     }
@@ -102,7 +105,7 @@ export function providerInfo(env: ProviderEnv, which: ProviderName): { configure
   return {
     configured: false,
     endpoint: which === 'primary' ? (env.AI_ENDPOINT ?? (openaiOnly ? OPENAI_ENDPOINT : GEMINI_ENDPOINT)) : GROQ_ENDPOINT,
-    model: which === 'primary' ? (env.AI_MODEL ?? (openaiOnly ? 'gpt-4o-mini' : 'gemini-3.8-flash')) : (env.GROQ_MODEL ?? GROQ_MODEL),
+    model: which === 'primary' ? (env.AI_MODEL ?? (openaiOnly ? 'gpt-4o-mini' : 'gemini-3.6-flash')) : (env.GROQ_MODEL ?? GROQ_MODEL),
   }
 }
 
