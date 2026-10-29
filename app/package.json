@@ -1,0 +1,24 @@
+{
+  "name": "brainup-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BrainUp como aplicativo de computador — janela nativa que abre o site publicado.",
+  "main": "main.cjs",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-packager . BrainUp --platform=win32 --arch=x64 --out=dist --overwrite --icon=icon.ico --ignore=\"^/dist$\"",
+    "installer": "node make-installer.cjs",
+    "icon": "node make-icon.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^33.2.0",
+    "electron-winstaller": "^5.4.4",
+    "png-to-ico": "^2.1.8"
+  },
+  "trustedDependencies": ["electron", "electron-winstaller"],
+  "dependencies": {
+    "electron-squirrel-startup": "^1.0.1"
+  }
+}
