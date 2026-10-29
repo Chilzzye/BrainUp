@@ -521,14 +521,40 @@ que contém a página nova), `/privacidade` 200 `text/html`, `/api/me` 401 — o
 seja, o `ensureSchema` rodou sem erro no D1 das duas, o que inclui criar a
 `approval_sends`.
 
-## Pendente (importante)
+## Sessão de 29/10 (parte 5): chaves de IA na produção
 
-- **Produção sem chaves de IA**: `/api/auth/status` na produção responde
-  `"ai":false, providers:{primary:false, groq:false}` — sem `BRAINUP` nem
-  `GROQ` naquele ambiente, simulado, desafio, chat, redação, resumo gerado e
-  gabarito caem em "IA não configurada" (503) lá. O preview tem as duas
-  chaves e responde `ai:true`. É criar os mesmos dois segredos em Sites →
-  Segredos na aba **Production** (o valor não passa pelo chat).
+13. **Nomes dos segredos**: o painel recebeu `GEMINI_API`, `OPEN_AI_API` e
+    `GROQ_AI_API`, mas o Worker só lia `AI_API_KEY`/`BRAINUP`/`GROQ` — a
+    produção seguia `ai:false`. `aiClient.ts` agora aceita os dois nomes em
+    cada vaga (`primaryKeyOf` / `groqKeyOf`): `GEMINI_API` na primária,
+    `GROQ_AI_API` na reserva, e `OPEN_AI_API` assume a primária só quando não
+    existe chave da Gemini (endpoint `api.openai.com/v1`, modelos
+    `gpt-4o-mini`/`gpt-4.1-mini`). Acompanham `env.ts`, o `providers` do
+    `auth/status` e o `/api/ai/providers`.
+14. **Ordem dos modelos da primária**: a sonda ao vivo mostrou
+    `gemini-3.8-flash` estourando o timeout de 20 s duas vezes e só a 3ª
+    tentativa respondendo — **44 s por chamada de IA**. Padrão agora é
+    `gemini-3.6-flash` na frente e `3.8` como reserva.
+
+**Testes**: `typecheck` + `build` exit 0; `tmp-alias-test.mjs` (Miniflare,
+**7/7**) usando **só** os nomes do painel: `auth/status` com `ai:true`,
+`/api/ai/providers` com as duas `configured+ok` pelo stub, `POST /api/ai/chat`
+200, sem Gemini a OpenAI assumindo a primária, e sem chave nenhuma segurindo
+`ai:false` + 503.
+
+**No ar**: produção keys `study-ai-aliases-prod-20261029-01` (19:31) e
+`study-ai-model-order-prod-20261029-01` (19:40); preview com as duas chaves
+irmãs — todos `succeeded` e `published: true`.
+
+**Ao vivo na produção**: `/api/auth/status` → `ai:true, providers:{primary:true,
+groq:true}`; `/api/ai/providers` → primária **200 em 995 ms**
+(`gemini-3.6-flash`) e Groq **200 em 294 ms** (`openai/gpt-oss-120b`), com a
+lista de modelos da Groq vindo; e `POST /api/ai/chat` → **200 com resposta de
+verdade** — que é o caminho das rotas (a chave vem de outro jeito que o da
+sonda). Antes da troca a mesma sonda dava 44 s, e a primeira rodada chegou a
+estourar 63 s. `OPEN_AI_API` segue guardada, sem vaga enquanto houver Gemini.
+
+## Pendente (importante)
 
 - **Commits e deploys**: `063419f` (32 arquivos, +2779) + `aad9820` (registro)
   no ar desde 28/10 23:41 UTC; reempacotamento idêntico em 29/10 00:09 UTC
