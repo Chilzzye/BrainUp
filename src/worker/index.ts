@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 
 import { appOrigin, authMode, getAuth, requireUser } from './auth'
-import { hasAi } from './aiClient'
+import { groqKeyOf, hasAi, primaryKeyOf } from './aiClient'
 import { approvalPage } from './approval'
 import { ensureSchema, now, requireDb, resetAllAccountsOnce } from './db'
 import type { AppContext, Env } from './env'
@@ -33,7 +33,7 @@ app.get('/api/auth/status', async (c) => {
     ai: hasAi(c.env),
     // Which provider keys exist (never the values): Gemini as primary,
     // Groq as the automatic fallback when the primary fails.
-    providers: { primary: Boolean(c.env.AI_API_KEY || c.env.BRAINUP), groq: Boolean(c.env.GROQ) },
+    providers: { primary: Boolean(primaryKeyOf(c.env)), groq: Boolean(groqKeyOf(c.env)) },
   })
 })
 app.get('/api/health', (c) => c.json({ ok: true }))

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { SCHOOL_YEARS } from '../../shared/types'
 import { privateJson } from '../auth'
-import { AI_NOT_CONFIGURED, callModel, callProvider, hasAi, providerInfo, RETRYABLE, type ProviderResult } from '../aiClient'
+import { AI_NOT_CONFIGURED, callModel, callProvider, groqKeyOf, hasAi, providerInfo, RETRYABLE, type ProviderResult } from '../aiClient'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
@@ -102,10 +102,11 @@ ai.get('/providers', async (c) => {
   // Which models this Groq key can actually see (ids only, never the key):
   // model access varies by plan, so a 404 above is answered right here.
   let groqModels: string[] = []
-  if (env.GROQ) {
+  const groqKey = groqKeyOf(env)
+  if (groqKey) {
     const info = providerInfo(env, 'groq')
     const res = await fetch(`${info.endpoint}/models`, {
-      headers: { authorization: `Bearer ${env.GROQ}` },
+      headers: { authorization: `Bearer ${groqKey}` },
       signal: AbortSignal.timeout(10_000),
     }).catch(() => null)
     if (res?.ok) {
@@ -113,7 +114,7 @@ ai.get('/providers', async (c) => {
       groqModels = (body?.data ?? []).map((m) => (typeof m.id === 'string' ? m.id : '')).filter(Boolean).slice(0, 80)
     }
   }
-  return privateJson(c, { providers: [primary, groq], failover: env.GROQ ? 'primary → groq' : 'sem secundária', groqModels })
+  return privateJson(c, { providers: [primary, groq], failover: groqKeyOf(env) ? 'primary → groq' : 'sem secundária', groqModels })
 })
 
 ai.post('/chat', async (c) => {

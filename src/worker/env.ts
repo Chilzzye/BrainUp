@@ -14,6 +14,9 @@ export interface Env {
   // OpenAI-compatible endpoint; any OpenAI-compatible API works).
   // Set AI_API_KEY in Sites → Segredos; the feature explains itself when absent.
   AI_API_KEY?: string
+  // Nomes de segredo criados no painel para a mesma finalidade (aliases).
+  GEMINI_API?: string
+  OPEN_AI_API?: string
   AI_ENDPOINT?: string
   AI_MODEL?: string
   // Alias used for the same key when it was saved under the project name.
@@ -21,6 +24,7 @@ export interface Env {
   // Secondary provider (Groq): tried whenever the primary fails, so one
   // provider being over quota or down never takes the AI features offline.
   GROQ?: string
+  GROQ_AI_API?: string
   GROQ_ENDPOINT?: string
   GROQ_MODEL?: string
   // Comma-separated e-mails allowed to mint gift points (POST /rewards/gift).

@@ -22,56 +22,87 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 export interface ProviderEnv {
   AI_API_KEY?: string
   BRAINUP?: string
+  /** Nomes de segredo criados no painel (aliases dos dois acima). */
+  GEMINI_API?: string
+  OPEN_AI_API?: string
   AI_ENDPOINT?: string
   AI_MODEL?: string
   /** Secondary provider (Groq): key, with optional endpoint/model overrides. */
   GROQ?: string
+  /** Alias criado no painel para a mesma chave da Groq. */
+  GROQ_AI_API?: string
   GROQ_ENDPOINT?: string
   GROQ_MODEL?: string
 }
 
 export const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1'
+export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai'
+export const OPENAI_ENDPOINT = 'https://api.openai.com/v1'
 // Model ids as listed by the project's own key (GET /models): the Llama chat
 // models are not on every plan, while gpt-oss-120b and qwen3.8 are available.
 export const GROQ_MODEL = 'openai/gpt-oss-120b'
 export const GROQ_MODEL_ALT = 'qwen/qwen3.8-27b'
 
+/** Chave da primária em qualquer um dos nomes aceitos. */
+export const primaryKeyOf = (env: ProviderEnv): string | undefined =>
+  env.AI_API_KEY ?? env.BRAINUP ?? env.GEMINI_API ?? env.OPEN_AI_API
+
+/** Chave da reserva (Groq) em qualquer um dos nomes aceitos. */
+export const groqKeyOf = (env: ProviderEnv): string | undefined => env.GROQ ?? env.GROQ_AI_API
+
+const geminiKeyOf = (env: ProviderEnv): string | undefined => env.AI_API_KEY ?? env.BRAINUP ?? env.GEMINI_API
+
 /** True when at least one provider has a key: the AI features work either way. */
-export const hasAi = (env: ProviderEnv): boolean => Boolean(env.AI_API_KEY ?? env.BRAINUP ?? env.GROQ)
+export const hasAi = (env: ProviderEnv): boolean => Boolean(primaryKeyOf(env) ?? groqKeyOf(env))
 
 /** Shared 503 body for routes when no provider key exists at all. */
 export const AI_NOT_CONFIGURED =
-  'A IA ainda não está configurada. Adicione a chave da Gemini (AI_API_KEY ou BRAINUP) ou da Groq (GROQ) em Sites → Segredos e faça o deploy novamente.'
+  'A IA ainda não está configurada. Adicione a chave da Gemini (AI_API_KEY, BRAINUP ou GEMINI_API) ou da Groq (GROQ ou GROQ_AI_API) em Sites → Segredos — o Worker lê os segredos na hora, sem novo deploy.'
 
 type Plan = { endpoint: string; key: string; models: [string, string] }
 
 /** Endpoint, key and model sequence for one provider (null = not configured). */
 function planFor(env: ProviderEnv, which: ProviderName): Plan | null {
   if (which === 'primary') {
-    const key = env.AI_API_KEY ?? env.BRAINUP
-    if (!key) return null
-    const endpoint = (env.AI_ENDPOINT ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '')
-    const primary = env.AI_MODEL ?? 'gemini-3.8-flash'
-    const fallback = primary === 'gemini-3.6-flash' ? 'gemini-3.8-flash' : 'gemini-3.6-flash'
-    return { endpoint, key, models: [primary, fallback] }
+    const geminiKey = geminiKeyOf(env)
+    if (geminiKey) {
+      const endpoint = (env.AI_ENDPOINT ?? GEMINI_ENDPOINT).replace(/\/+$/, '')
+      const primary = env.AI_MODEL ?? 'gemini-3.8-flash'
+      const fallback = primary === 'gemini-3.6-flash' ? 'gemini-3.8-flash' : 'gemini-3.6-flash'
+      return { endpoint, key: geminiKey, models: [primary, fallback] }
+    }
+    // Sem chave da Gemini, a da OpenAI assume a primária — com o endpoint e
+    // os modelos dela (AI_ENDPOINT/AI_MODEL continuam valendo por cima).
+    const openaiKey = env.OPEN_AI_API
+    if (openaiKey) {
+      const endpoint = (env.AI_ENDPOINT ?? OPENAI_ENDPOINT).replace(/\/+$/, '')
+      const model = env.AI_MODEL ?? 'gpt-4o-mini'
+      const alt = model === 'gpt-4o-mini' ? 'gpt-4.1-mini' : 'gpt-4o-mini'
+      return { endpoint, key: openaiKey, models: [model, alt] }
+    }
+    return null
   }
-  if (!env.GROQ) return null
+  const groqKey = groqKeyOf(env)
+  if (!groqKey) return null
   const endpoint = (env.GROQ_ENDPOINT ?? GROQ_ENDPOINT).replace(/\/+$/, '')
   const model = env.GROQ_MODEL ?? GROQ_MODEL
   // With no explicit choice, the second slot is a second chance: model access
   // varies by key (404 above), and attempt() jumps slots on 404 without sleeping.
   const alt = env.GROQ_MODEL ? env.GROQ_MODEL : model === GROQ_MODEL ? GROQ_MODEL_ALT : GROQ_MODEL
-  return { endpoint, key: env.GROQ, models: [model, alt] }
+  return { endpoint, key: groqKey, models: [model, alt] }
 }
 
 /** What one provider would use — for diagnostics; never includes the key. */
 export function providerInfo(env: ProviderEnv, which: ProviderName): { configured: boolean; endpoint: string; model: string } {
   const plan = planFor(env, which)
   if (plan) return { configured: true, endpoint: plan.endpoint, model: plan.models[0] }
+  // Sem plano: mostra o que SERIA usado — a OpenAI só vira a primária quando
+  // não existe chave da Gemini.
+  const openaiOnly = !geminiKeyOf(env) && Boolean(env.OPEN_AI_API)
   return {
     configured: false,
-    endpoint: which === 'primary' ? (env.AI_ENDPOINT ?? 'https://generativelanguage.googleapis.com/v1beta/openai') : GROQ_ENDPOINT,
-    model: which === 'primary' ? (env.AI_MODEL ?? 'gemini-3.8-flash') : (env.GROQ_MODEL ?? GROQ_MODEL),
+    endpoint: which === 'primary' ? (env.AI_ENDPOINT ?? (openaiOnly ? OPENAI_ENDPOINT : GEMINI_ENDPOINT)) : GROQ_ENDPOINT,
+    model: which === 'primary' ? (env.AI_MODEL ?? (openaiOnly ? 'gpt-4o-mini' : 'gemini-3.8-flash')) : (env.GROQ_MODEL ?? GROQ_MODEL),
   }
 }
 
@@ -160,6 +191,6 @@ export async function callModel(
   if (plan) primary = await attempt({ ...plan, key: key ?? plan.key }, payload, timeoutMs)
   else primary = { ok: false, status: 401, detail: 'chave primária não configurada' }
   if (primary.ok) return primary
-  if (env.GROQ) return callProvider(env, 'groq', payload, timeoutMs)
+  if (groqKeyOf(env)) return callProvider(env, 'groq', payload, timeoutMs)
   return primary
 }
