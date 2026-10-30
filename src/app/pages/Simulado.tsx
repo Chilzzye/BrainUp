@@ -40,13 +40,15 @@ export function Simulado() {
   const client = useQueryClient()
   const { data: me } = useMe()
 
-  const [focus, setFocus] = useState<Focus>({ subject: '', topic: '' })
-  const [draftSubject, setDraftSubject] = useState('')
-  const [draftTopic, setDraftTopic] = useState('')
-
-  // Chegou do caderno de erros (?focus=errors): o simulado sai dos tópicos
-  // que ele mais errou em vez do simulado do dia.
+  // Parâmetros da URL: foco de quem veio de fora (Trilha → Praticar) e o
+  // "meus erros" do caderno de erros. Valem na abertura, e daí o foco é do
+  // próprio painel.
   const [search, setSearch] = useSearchParams()
+  const fromUrl = { subject: search.get('subject') ?? '', topic: search.get('topic') ?? '' }
+
+  const [focus, setFocus] = useState<Focus>(fromUrl)
+  const [draftSubject, setDraftSubject] = useState(fromUrl.subject)
+  const [draftTopic, setDraftTopic] = useState(fromUrl.topic)
   const [mode, setMode] = useState<'day' | 'errors'>(search.get('focus') === 'errors' ? 'errors' : 'day')
 
   /** Sai do foco "meus erros" e tira o parâmetro da URL (mantém a aba). */

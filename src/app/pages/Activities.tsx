@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { Camera, Check, PartyPopper, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { Button, Card, Field, Select, Spinner } from '../components/ui'
 import { api, ApiError, useMe, useMistakes } from '../lib/api'
@@ -16,7 +16,9 @@ export function ActivitiesPage() {
   const client = useQueryClient()
   const { data: me } = useMe()
   // Matéria escolhida: cada foco tem o seu conjunto por dia (cache no servidor).
-  const [subject, setSubject] = useState('')
+  // Quem chega da Trilha (?subject=...) já abre no foco pedido.
+  const [search] = useSearchParams()
+  const [subject, setSubject] = useState(() => search.get('subject') ?? '')
   const query = useQuery({
     queryKey: ['activity', subject],
     queryFn: () => api<ActivityDay>(`/activities/today${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`),
