@@ -930,32 +930,41 @@ decidir se commitamos.
 
 ## Pendente (importante)
 
-- **Commits e deploys**: `063419f` (32 arquivos, +2779) + `aad9820` (registro)
-  no ar desde 28/10 23:41 UTC; reempacotamento idêntico em 29/10 00:09 UTC
-  (key `study-redeploy-20261028-04`, receipt `succeeded`, `published: true`,
-  bundle `index-UvYuRlF6.js`, bindings D1/R2/BRAINUP/GROQ preservados).
-  No ar: `/trilha` e `/gabarito` 200, `auth/status` com `ai:true`,
-  `/api/me` 401, POST sem origem 403, zero erro de console nas rotas.
-  **Testado no público (29/10)**: conta virada para aluna, correção por foto
-  com a IA real (4/4, dois `POST /gabarito` 200) e geração de desafio com
-  foco (8/8 com `topic`); depois restaurada para professora com todos os
-  campos conferidos contra a captura pré-troca (mesmos 5 baralhos, 365 pontos).
-  **403 do console**: só aparece quando o papel muda com a página aberta (troca
-  na mesma sessão). Em carga normal de aluno o guard do App.tsx nem monta a
-  página de professor, então não há chamada de professor — não é bug de aluno.
-  A secret `OUTRA_IA_TEZTE` (28/10) não é referenciada em nenhum código.
+- **Commits e deploys (estado em 30/10 00:50 UTC)**: árvore de trabalho
+  **limpa**. Os cinco últimos commits são de 30/10 — `a919e13` (Pomodoro e
+  resumo da família fora do Início), `d72f666` (política sem nome de IA),
+  `ffb9ebb` (ordem da seção Dados), `9aca40e` (Trilha saindo para praticar)
+  e `f814bf8` (UA honesto + barreira do Google removida). **Preview**
+  publicado com a key `study-home-cards-preview-20261030-01` e
+  **production** com `study-home-cards-prod-20261030-01`, ambas `succeeded`
+  e `published: true` — production com `deployed_at 2026-10-30T00:46:53`,
+  bundle `index-CdStWkQ2.js` byte a byte igual ao local (842.112 bytes).
+  Conferido por HTTP no ar: `/` e `/familia` 200 `text/html`, `/api/me` 401
+  sem sessão, bindings D1/R2/auth preservados (11 de 25 variáveis), e
+  `Pomodoro`/`Resumo para a família` com 0 ocorrências no bundle enquanto
+  `Recomendado para você` e `Missões do dia` continuam com 1. O **app de
+  desktop foi reiniciado às 00:47:32** (depois do deploy) para buscar o
+  bundle novo.
+  **Observações que continuam válidas**: o 403 do console só aparece quando o
+  papel muda com a página aberta — em carga normal de aluno o guard do App.tsx
+  nem monta a página de professor, não é bug de aluno. Teste no público de
+  29/10: correção por foto com a IA real (4/4, dois `POST /gabarito` 200) e
+  desafio com foco (8/8 com `topic`).
+  A secret `OUTRA_IA_TEZTE` (28/10) não é referenciada em nenhum código — e
+  **não há ferramenta para apagar secret**, só para criar: remover é manual,
+  em Sites → Secrets do ambiente production.
 
 - **Ideias aprovadas e ainda não feitas**: resumo combinado de todos os filhos
   no responsável; print do boletim virar **PWA**; notificação/lembrete
   (pesquisa feita — Knock; falta conta/credenciais). *Feitos em 29/10:
   caderno de erros, chips de conteúdo por matéria, prova cronometrada,
   histórico de semanas, print do boletim **e baralho da turma**.*
-- **Arquivos modificados sem commit**: os 11 do turno anterior (chips +
-  cronômetro, histórico, alinhamento, correção do D1 e baralho da turma — que
-  já estão no preview e na production) **mais os 12 desta rodada** (Ajuda por
-  área, Configurações do responsável e a autorização de conta de professor,
-  incluindo o novo `src/worker/approval.ts`). **Production republicada em
-  29/10 17:05 UTC** com esse código (o preview já o tinha desde 04:27).
+- **Arquivos modificados sem commit**: **nenhum** — `git status` vazio desde
+  30/10. Os 11 do turno anterior (chips + cronômetro, histórico, alinhamento,
+  correção do D1 e baralho da turma) e os 12 da rodada seguinte (Ajuda por
+  área, Configurações do responsável e autorização de professor, incluindo
+  `src/worker/approval.ts`) entraram nos commits anteriores a `f814bf8`;
+  os cinco de 30/10 fecharam o resto.
 - **Ligar a autorização de conta de professor**: **feito e testado em 29/10**
   na produção (três segredos + deploy + e-mail entregue + clique liberando o
   painel). Sobra: repetir os segredos na aba **Preview** se quiser o mesmo
@@ -965,13 +974,55 @@ decidir se commitamos.
   `role: student` com `teacherPending: false`.
 
 - **Production implantada em 29/10** (auth + D1 + R2 + deploy + publicação
-  `published: true`); **faltam os segredos** `BRAINUP`, `GROQ` e `GIFT_ALLOW`
-  para a IA funcionar lá (colar em Sites → Secrets do ambiente production).
+  `published: true`). ~~Faltam `BRAINUP` e `GROQ`~~ — **resolvido**: o código
+  lê por apelido (`aiClient.ts`: `AI_API_KEY ?? BRAINUP ?? GEMINI_API ??
+  OPEN_AI_API` e `GROQ ?? GROQ_AI_API`), e a production já tem `GEMINI_API`,
+  `OPEN_AI_API` e `GROQ_AI_API`. **Segue faltando só `GIFT_ALLOW`** (pontos-
+  presente): confirmar se o recurso é usado em produção; se for, colar em
+  Sites → Secrets — não dá para criar secret daqui, só pelo painel.
 - Ideias em aberto (não implementadas): sugestões de conteúdo por matéria no
   lugar do texto livre (os chips já usam `curriculum.ts`, falta tirar o campo
   livre); tópicos do "caderno de erros" discutidos antes; filtrar/rotular o
   "melhor simulado" do professor por foco (agora há dado para isso); testar o
   celular (viewport estreito nunca foi varrido).
+- **Problemas conhecidos registrados em 30/10** (separados das ideias acima,
+  porque estão errados ou quebrados, não são feature faltando):
+  1. **`bun run dev` quebra** no `ECONNREFUSED` da porta 80 — **causa medida
+     em 30/10, e não é o que estávamos anotando ("Bun não encaminha undici").**
+     O `@cloudflare/vite-plugin` chama `miniflare.dispatchFetch(new URL(path,
+     "http://localhost"))` — origem **sem porta**. No `dispatch` do Miniflare,
+     o encaminhamento ao runtime só acontece quando `String(options.origin)`
+     casa exatamente com `userRuntimeOrigin`; não casando, cai no
+     `globalDispatcher`, que abre TCP de verdade — para `localhost:80`, sem
+     nada escutando. Prova em `tmp-mf-dispatch-test.mjs`: origem
+     `http://127.0.0.1:<porta>` → **200**; `http://localhost:<porta>` → **200**;
+     só `http://localhost` → ECONNREFUSED. Ou seja, **o `dispatchFetch`
+     funciona sob Bun** — o que falha é a comparação de origem. Não existe
+     Node nesta máquina (`process.execPath` = `bun.exe`). Correções
+     possíveis e **não tentadas**: alinhar as versões de miniflare/vite-plugin
+     (mexeria no build de produção) ou instalar Node. Enquanto isso, o preview
+     local é o `preview-serve.mjs` (Worker no Miniflare + proxy do build),
+     que usa a URL do runtime e funciona.
+  2. ~~Bundle de 842.112 B (gzip 243 kB)~~ — **resolvido em 30/10**: 23
+     páginas viraram `React.lazy` com duas bordas de `Suspense` — uma dentro
+     do `Shell`, para o menu lateral não piscar na troca de rota, e uma
+     externa no `App`, para as três rotas fora do layout. O Vite 8/rolldown
+     **não divide sem import dinâmico**: o `codeSplitting` já vem ligado por
+     padrão e não há o que ligar, por isso a recomendação do próprio aviso
+     não resolvia. Entrada: **842,11 → 464,19 kB** (gzip 243 → 147) em 40
+     chunks, e o `vite build` agora roda **sem nenhum aviso**. Verificado no
+     preview: `/`, `/trilha` e `/settings` renderizando, chunks puxados sob
+     demanda pelo log de rede e **console vazio**. Eager ficaram só as telas
+     que precisam aparecer instantaneamente (SignIn, Privacidade, Baixar,
+     SetupNeeded). **Não publicado.**
+  3. **Login com Apple nunca testado** (não há conta Apple aqui). Com a
+     barreira removida no `f814bf8` é a única via de login que ninguém
+     verificou; se falhar, o usuário vê a tela do provedor sem barreira nossa.
+  4. **Secret órfã `OUTRA_IA_TEZTE`** e **dado de teste** da autorização de
+     professor (`TESTE-APROVACAO-2026` / `Escola de teste (homologação)`)
+     continuam na produção: apagar secret e agir como o usuário daquele
+     pedido exigem painel/login, não ferramenta daqui.
+  5. **Viewport estreito nunca varrido** — o celular segue sem verificação.
 
 ## Verificação já feita
 
