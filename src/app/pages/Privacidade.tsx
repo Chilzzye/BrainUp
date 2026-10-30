@@ -50,7 +50,7 @@ const blocks: Block[] = [
     bullets: [
       'Freebuff (login): fornece sua conta de acesso (nome, foto e e-mail) para você entrar. O app recebe esses dados na sessão, sem gravar sua senha.',
       'Cloudflare (Freebuff Sites): hospeda o app, o banco de dados e os arquivos. É a infraestrutura do serviço, usada apenas para guardar e servir o que é seu.',
-      'Google (Gemini) e Groq (inteligência artificial): recebem o texto que a IA precisa para responder — enunciados e respostas das atividades, suas mensagens no chat, o texto de redação, o resumo da semana e dados do perfil como ano escolar, interesses e matérias de dificuldade. Não enviamos e-mail, nome de login nem senha.',
+      'Provedor externo de inteligência artificial: recebe só o texto que a IA precisa para responder — enunciados e respostas das atividades, suas mensagens no chat, o texto de redação, o resumo da semana e dados do perfil como ano escolar, interesses e matérias de dificuldade. Não enviamos e-mail, nome de login nem senha.',
       'Resend (e-mail): usado somente para enviar a autorização de conta de professor, com nome, e-mail, registro e escola de quem pede.',
       'Além disso, nada: sem redes sociais, sem publicidade e sem ferramentas de rastreamento.',
     ],
