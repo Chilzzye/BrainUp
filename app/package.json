@@ -7,7 +7,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "electron .",
-    "build": "electron-packager . BrainUp --platform=win32 --arch=x64 --out=dist --overwrite --icon=icon.ico --ignore=\"^/dist$\"",
+    "build": "electron-packager . BrainUp --platform=win32 --arch=x64 --out=dist --overwrite --icon=icon.ico --ignore=\"^/dist$\" --win32metadata.CompanyName=BrainUp --win32metadata.ProductName=BrainUp --win32metadata.FileDescription=BrainUp --win32metadata.OriginalFilename=BrainUp.exe",
     "installer": "node make-installer.cjs",
     "icon": "node make-icon.cjs"
   },

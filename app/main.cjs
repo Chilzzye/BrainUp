@@ -69,8 +69,9 @@ function opensInApp(url) {
   }
 }
 
-/** Só link do site ou do Freebuff serve para colar: os domínios de provedor
- *  (Google etc.) entrariam aqui só para bater na mesma barreira de antes. */
+/** Só link do site ou do Freebuff serve para colar: domínio de provedor
+ *  (Google etc.) não é um link de acesso — colar um deles levaria a uma tela
+ *  de login que não devolve nenhum código para o app. */
 function isPasteableLink(url) {
   try {
     const host = new URL(url).hostname
@@ -100,81 +101,39 @@ function pasteLoginLink() {
   })
 }
 
-/** Navegadores não anunciam Electron; sem isso, provedores de login/antispam
- *  podem tratar o app como suspeito. Mantém Chrome e Safari no lugar. */
-const browserLikeUA = (ua) => ua.replace(/\sElectron\/\S+/g, '').replace(/\sbrainup-app\/\S+/g, '').replace(/\sBrainUp\/\S+/g, '')
+/** O User-Agent é o ORIGINAL do Electron, sem maquiagem.
+ *
+ *  A versão anterior apagava `Electron/…` para o app fingir ser Chrome puro.
+ *  O efeito foi o contrário do desejado: o UA passava a dizer "Google Chrome
+ *  130", mas `navigator.userAgentData.brands` continua sendo o que o Chromium
+ *  do Electron declara ("Chromium", "Not?A_Brand" — sem a marca "Google
+ *  Chrome"). Esse desencontro entre UA e brands é o sinal clássico de
+ *  navegador forjado, e é o que fazia o Turnstile do login falhar SEM nunca
+ *  mostrar o desafio para resolver.
+ *  Medido no app: ua=Chrome/130 vs brands=[Chromium 130] → "Verification
+ *  failed". O painel do Freebuff é o mesmo Electron 33 declarando Electron no
+ *  UA — e passa. Então a regra aqui é a oposta da que se intuiu: anunciar
+ *  Electron é o que passa, esconder é o que reprova. */
 
-/** Google e Apple recusam login dentro de apps embarcados (política pública
- *  do Google: “This browser or app may not be secure”, que vira a tela
- *  “esse app pode não ser seguro” e fecha). Não é consertável por UA. Em vez
- *  de deixar o usuário bater nisso, o app explica e aponta o caminho que
- *  funciona: link por e-mail.
- *  O GitHub fica de fora desta barreira: ele não tem essa regra e o login lá
- *  funciona dentro do app. */
-function isBlockedProviderLogin(url) {
-  try {
-    const u = new URL(url)
-    const host = u.hostname
-    if (host === 'accounts.google.com' || host === 'accounts.youtube.com') return true
-    if (host === 'appleid.apple.com' || host === 'apple.com') return true
-    return false
-  } catch {
-    return false
-  }
-}
-
-let explainingProvider = false
-let proceedTo = ''
-
-/** Oferece o caminho alternativo; o segundo botão segue para o Google mesmo
- *  assim, caso um dia a política mude ou o usuário queira conferir. */
-function explainProviderLogin(target) {
-  if (explainingProvider || !window) return
-  explainingProvider = true
-  dialog
-    .showMessageBox(window, {
-      type: 'info',
-      title: 'Entrar pelo Google',
-      message: 'O Google não deixa entrar por dentro do app',
-      detail:
-        'Regra do Google para aplicativos de desktop — acontece com qualquer app, não só com este, e é por isso que aparece “esse navegador ou app pode não ser seguro”.\n\nO caminho que funciona aqui é pelo e-mail: peça o link na tela de login, abra o e-mail no navegador, copie o link e volte ao app para colar em Entrar → Colar link de acesso (Ctrl+Shift+L).',
-      buttons: ['Abrir meu e-mail', 'Tentar o Google mesmo assim', 'Voltar'],
-      defaultId: 0,
-      // Esc = voltar para o login; sem esta terceira opção o cancel ia parar
-      // justamente na rota que o Google recusa.
-      cancelId: 2,
-    })      .then(({ response }) => {
-        explainingProvider = false
-        log(`dialogo provedor: resposta ${response}`)
-        if (!window) return
-      if (response === 0) void shell.openExternal('https://mail.google.com')
-      else {
-        proceedTo = target
-        void window.loadURL(target).finally(() => {
-          proceedTo = ''
-        })
-      }
-    })
-    .catch(() => {
-      explainingProvider = false
-    })
-}
-
-/** `--allow-google` suspende a barreira: serve para tentar o login do Google
- *  de verdade (e para o dia em que a política dele mudar). Sem o flag, o app
- *  explica e oferece o caminho que funciona — o e-mail. */
-const ALLOW_GOOGLE = process.argv.includes('--allow-google')
-
-/** Domínios do Google (e do YouTube, que o fluxo de login usa): é para eles
- *  que os sinais do navegador são igualados aos do Chrome. */
-const isGoogleHost = (host) =>
-  /(^|\.)google\.com$/.test(host) || host === 'youtube.com' || host.endsWith('.youtube.com')
-
-/** Vale para navegação normal e para pop-up de login. */
-function guardProvider(url) {
-  if (ALLOW_GOOGLE || url === proceedTo) return false
-  return isBlockedProviderLogin(url)
-}
+/** (Removida a barreira de provedores.)
+ *
+ *  Havia um bloqueio que interceptava qualquer navegação para
+ *  `accounts.google.com` / `apple.com` e abria um diálogo (“O Google não deixa
+ *  entrar por dentro do app”). Ele foi criado quando o login do Google falhava
+ *  com “esse navegador ou app pode não ser seguro” — mas a causa daquela falha
+ *  era a maquiagem de User-Agent descrita acima, e não uma política
+ *  incontornável. Com o UA honesto o fluxo completo passa (medido: identificador
+ *  → senha → SetSID → callback → sessão aberta, `/api/me` 200).
+ *
+ *  O bloqueio em si estava quebrado de duas formas, registradas no log:
+ *  1. o atalho “Tentar o Google mesmo assim” liberava **uma URL exata**
+ *     (`proceedTo`), então o redirect seguinte do Google voltava a ser
+ *     interceptado — o usuário via a conta e o fluxo morria 2 s depois
+ *     (`00:19:04 resposta 1` → `00:19:06 resposta 1`);
+ *  2. o ramo de subquadro passava para o diálogo a URL de um **frame auxiliar**
+ *     e o “Tentar mesmo assim” fazia `loadURL` na janela **principal**, deixando
+ *     a tela em `accounts.google.com/_/bscframe` (um frame oculto, corpo vazio).
+ */
 
 let window = null
 
@@ -199,47 +158,11 @@ function createWindow() {
   keepAlive(window.webContents, 'janela principal')
   log('janela criada')
 
-  // `window.chrome` existe no Chrome e chega VAZIO no Electron — um dos jeitos
-  // de um site detectar app embarcado. Completando com o que o Chrome real
-  // expõe (app, csi, loadTimes), e só na página do Google: em outro lugar não
-  // tem porquê. Fica aqui (e não no whenReady) porque depende da janela pronta.
-  window.webContents.on('dom-ready', () => {
-    try {
-      const wc = window && window.webContents
-      if (!wc || wc.isDestroyed()) return
-      const u = new URL(wc.getURL())
-      if (!isGoogleHost(u.hostname)) return
-      void wc
-        .executeJavaScript(`(() => {
-          if (window.chrome && window.chrome.loadTimes) return 'ja tem'
-          const now = Date.now() / 1000
-          window.chrome = window.chrome || {}
-          window.chrome.app = {
-            isInstalled: false,
-            InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
-            RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' },
-            getDetails: () => null,
-            getIsInstalled: () => false,
-            installState: (cb) => { if (cb) cb('not_installed') },
-            runningState: () => 'cannot_run',
-          }
-          window.chrome.csi = () => ({ startE: 0, onloadT: Date.now(), pageT: Date.now(), tran: 15 })
-          window.chrome.loadTimes = () => ({
-            requestTime: now, startLoadTime: now, commitLoadTime: now,
-            finishDocumentLoadTime: now, finishLoadTime: now,
-            firstPaintTime: now, firstPaintAfterLoadTime: 0,
-            navigationType: 'Other', wasFetchedViaSpdy: true, wasNpnNegotiated: true,
-            npnNegotiatedProtocol: 'h2', wasAlternateProtocolAvailable: false,
-            connectionInfo: 'h2',
-          })
-          return 'pronto'
-        })()`)
-        .then((r) => log(`chrome shim (${u.hostname}): ${r}`))
-        .catch((e) => log(`chrome shim falhou: ${e && e.message}`))
-    } catch {
-      /* diagnostico nunca pode derrubar a pagina */
-    }
-  })
+  // (Removido o "chrome shim": o app injetava window.chrome.app/csi/loadTimes
+  //  com tempos inventados para parecer Chrome. Além de fabricado — o
+  //  loadTimes devolvia horários que não correspondem à navegação real —, ele
+  //  só existia para sustentar a maquiagem de UA que agora saiu. Sem ele, a
+  //  página vê exatamente o que o Electron é.)
   // Rede de segurança: se a primeira pintura nunca chegar (site fora do ar,
   // rede caindo), a janela aparece assim mesmo — sem isso o app fica "aberto"
   // e invisível, que parece travamento.
@@ -273,15 +196,10 @@ function createWindow() {
         loadOffered = false
       })
   })
-  window.webContents.setUserAgent(browserLikeUA(window.webContents.getUserAgent()))
 
   // Alvos novos (pop-up de login, target=_blank): mesma origem ou do
   // Freebuff abrem em janela do app; o resto, no navegador do sistema.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (guardProvider(url)) {
-      explainProviderLogin(url)
-      return { action: 'deny' }
-    }
     if (!opensInApp(url)) {
       void shell.openExternal(url)
       return { action: 'deny' }
@@ -291,42 +209,23 @@ function createWindow() {
 
   // Navegação interna continua no app; sair da origem vai para o navegador.
   window.webContents.on('will-navigate', (event, url) => {
-    if (guardProvider(url)) {
-      event.preventDefault()
-      explainProviderLogin(url)
-      return
-    }
     if (!opensInApp(url)) {
       event.preventDefault()
       void shell.openExternal(url)
     }
   })
 
-  // Cinto e suspensório: o `will-navigate` acima cobre só o quadro principal.
-  // Se algum dia o login entrar por iframe, esta barreira pega — e como a API
-  // muda entre versões do Electron, tudo aqui é defensivo.
-  window.webContents.on('will-frame-navigate', (event) => {
-    try {
-      const url = typeof event === 'string' ? event : event?.url
-      const isMain = typeof event === 'string' ? true : event?.isMainFrame
-      if (!url || isMain || !guardProvider(url)) return
-      if (typeof event?.preventDefault === 'function') event.preventDefault()
-      explainProviderLogin(url)
-    } catch {
-      /* API diferente nesta versão: o `will-navigate` já dá conta do quadro principal */
-    }
-  })
+  // (Removido o `will-frame-navigate`: ele existia só para a barreira de
+  //  provedores. O ramo tratava todo subquadro, então um redirect auxiliar do
+  //  Google — `accounts.google.com/_/bscframe` — caía no diálogo e o “Tentar
+  //  mesmo assim” carregava aquela URL na janela **principal**, deixando a tela
+  //  num frame oculto e o OAuth morto ali. O quadro principal continua coberto
+  //  pelo `will-navigate` acima.)
 
-  // Pop-up de login (Google) nasce daqui: herda o mesmo UA disfarçado de
-  // Chrome, senão o provedor vê o Electron de novo.
+  // Pop-up de login (Google) nasce daqui: entra no app e segue as mesmas regras
+  // da janela principal — provedor de login dentro, o resto no navegador.
   window.webContents.on('did-create-window', (popup) => {
-    popup.webContents.setUserAgent(browserLikeUA(popup.webContents.getUserAgent()))
     popup.webContents.setWindowOpenHandler(({ url }) => {
-      // Pop-up abrindo outro pop-up: a mesma barreira de login do Google.
-      if (guardProvider(url)) {
-        explainProviderLogin(url)
-        return { action: 'deny' }
-      }
       if (!opensInApp(url)) {
         void shell.openExternal(url)
         return { action: 'deny' }
@@ -349,12 +248,11 @@ if (!app.requestSingleInstanceLock()) {
     }
   })
 
-  // Com a client hint ligada, o próprio Chromium a (re)escreve DEPOIS do
-  // gancho de cabeçalho — o remendo abaixo pegava só em navegações e os fetch
-  // (onde mora o `batchexecute` que antecede a recusa) saíam com a marca
-  // "Chromium" original. Desligando a client hint, nada a sobrescreve e o
-  // remendo vira a única fonte: UA de Chrome + marcas de Chrome em tudo.
-  app.commandLine.appendSwitch('disable-features', 'UserAgentClientHint,UserAgentClientHints')
+  // A client hint fica LIGADA (comportamento de estoque). Um experimento com
+  // `disable-features=UserAgentClientHint*` tentou igualar as marcas ao Chrome
+  // para passar pelo Google: não resolveu e ainda deixava o app inconsistente
+  // — UA de Chrome 130 sem responder ao `Accept-CH`, sinal que o Turnstile do
+  // login também enxerga. O remendo de marcas vive no whenReady.
 
   app.whenReady().then(() => {
     app.setAppUserModelId('com.brainup.app')
@@ -379,35 +277,11 @@ if (!app.requestSingleInstanceLock()) {
       }
     })
 
-    // O User-Agent já diz "Chrome/130", mas o Chromium do Electron manda nas
-    // client hints só a marca "Chromium" e não responde aos avisos que o
-    // Google pede (Accept-CH). É essa inconsistência — UA de Chrome, hints de
-    // Chromium — que vira "esse navegador ou app pode não ser seguro".
-    // Igualando as marcas e as versões às do Chrome de verdade, os dois sinais
-    // passam a bater. Só para os domínios do Google: em outro lugar não mexe.
-    const CH_UA = '"Chromium";v="130", "Google Chrome";v="130", "Not-A.Brand";v="24"'
-    const CH_HINTS = {
-      'Sec-CH-UA': CH_UA,
-      'Sec-CH-UA-Full-Version-List': CH_UA,
-      'Sec-CH-UA-Full-Version': '"130.0.6723.191"',
-      'Sec-CH-UA-Platform': '"Windows"',
-      'Sec-CH-UA-Platform-Version': '"15.0.0"',
-      'Sec-CH-UA-Mobile': '?0',
-      'Sec-CH-UA-Arch': '"x86"',
-      'Sec-CH-UA-Bitness': '"64"',
-      'Sec-CH-UA-Model': '""',
-      'Sec-CH-UA-Wow64': '?0',
-    }
-
-    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      try {
-        const u = new URL(details.url)
-        if (isGoogleHost(u.hostname)) Object.assign(details.requestHeaders, CH_HINTS)
-      } catch {
-        /* remendo nunca pode derrubar o pedido */
-      }
-      callback({ requestHeaders: details.requestHeaders })
-    })
+    // (Removido o remendo de client hints: forjava Sec-CH-UA dizendo "Google
+    //  Chrome 130" só para os domínios do Google — e o log mostrava que nem
+    //  nem toda requisição do Google recebia o remendo, então umas viam
+    //  "Google Chrome" e outras viam "Chromium". Agora com o UA honesto, as
+    //  hints nativas do Electron já são o que a página deve ver.)
 
     // Processos auxiliares que morrem também são pista: GPU/rede fora do ar
     // derrubam a janela sem nenhum erro visível.

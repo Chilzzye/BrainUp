@@ -681,6 +681,17 @@ commit e sem publicação**.
       attachment`, `/baixar` 200 renderizando em aba anônima e `/api/me` 401
       (só o 401 esperado no console). Secrets e temporários limpos.
     - Deploys `study-app-build-page-20261029-01/02/03`, todos `succeeded`.
+    - **29/10, 23:41 UTC — a página passou a oferecer o INSTALADOR** no lugar
+      do zip. O manifesto agora carrega `filename`/`contentType` (lista branca
+      de tipos + nome validado para o `Content-Disposition`) e manifestos
+      antigos seguem servindo o zip. A ordem importa: primeiro o deploy
+      `study-baixar-installer-20261029-01` (`succeeded`), depois o upload das
+      14 partes novas (28,4 s; os 15 objetos do zip foram apagados). Script
+      `tmp-appbuild-upload.mjs` (`tmp-*`, não versiona). **Verificado no ar**:
+      download do site real com **SHA-256 idêntico** ao local (`feb48ec6…`,
+      115.682.816 bytes), `Content-Disposition: attachment;
+      filename="BrainUp-Setup.exe"`, `/baixar` 200 com a copy nova e **console
+      limpo**; `published: true` com todos os bindings preservados.
 26. **Login pelo Google no app é bloqueado pelo Google** (29/10) — causa raiz
     confirmada. Capturado com o observador de janelas (`tmp-app-watch.mjs`,
     que lê `/json/list` de todas as janelas, inclusive o pop-up):
@@ -812,11 +823,110 @@ commit e sem publicação**.
       alunos sem GitHub (ou quando o teste manual mostrar que o e-mail falha
       mesmo sem a porta de depuração).
 
-**Situação**: `app/` **não versionado**, nada publicado nesta rodada, e o app
-está **instalado e aberto** na máquina (cópia em `%LOCALAPPDATA%\brainup-app`,
-atalhos no Menu Iniciar e na Área de Trabalho; desinstalar em Configurações →
-Aplicativos → BrainUp). **Pendente do usuário**: o teste manual do login por
-e-mail no app, agora sem a porta de depuração.
+31. **Causa raiz da "Verification failed" do login no app — a maquiagem de
+    User-Agent** (30/10): 
+    - **Corrige o item 30**: a hipótese de "DevTools aberto" estava errada.
+      Refiz o teste **com a porta de depuração aberta** e o Turnstile passou.
+      O culpado era o próprio app.
+    - **O que o app fazia**: três maquiagens no `main.cjs`, todas para fingir
+      ser Chrome puro — (a) `browserLikeUA()` apagava `Electron/…` e
+      `brainup-app/…` do User-Agent; (b) um "chrome shim" injetava
+      `window.chrome.app/csi/loadTimes` com tempos inventados; (c) um remendo
+      de `Sec-CH-UA` declarava `"Google Chrome";v="130"` só nos domínios do
+      Google (e o log mostrava que **nem toda** requisição do Google recebia
+      — umas viam Chrome, outras viam Chromium).
+    - **Por que isso quebrava o Turnstile**: medido por CDP dentro do app,
+      `navigator.userAgent` dizia `Chrome/130.0.6723.191` mas
+      `navigator.userAgentData.brands` continuava com o que o Chromium do
+      Electron declara: `[{Chromium,130},{Not?A_Brand,99}]` — **sem a marca
+      "Google Chrome"**. Esse desencontro UA × brands é o sinal clássico de
+      navegador forjado. As brands não são forjáveis por HTTP, então o remendo
+      (c) não resolvia: só piorava a inconsistência.
+    - **A rede estava limpa**: `challenges.cloudflare.com/turnstile/v0/api.js`,
+      `/g/…/api.js` e `challenge-platform/…/normal` todos **200**; e
+      `fpjscdn.net` (FingerprintJS) 200. Não era bloqueio — era o sinal do
+      cliente. E por isso **o desafio nunca aparecia para resolver**: o widget
+      morria antes de renderizar a prova e a tela mostrava só
+      "Verification failed. Retry".
+    - **Prova A/B na mesma sessão, 16 s cada** (`tmp-turnstile-ab.mjs`): UA
+      mascarado → **`token: null`** (nunca resolve); UA honesto → **`token:
+      773 chars`**. Mesma máquina, mesma rede, mesmo perfil.
+    - **Correção**: as três maquiagens **removidas** — o app agora manda o UA
+      original do Electron (`… brainup-app/0.1.0 Chrome/130… Electron/33.4.11
+      Safari/537.36`), sem shim e sem remendo de hints. É exatamente o que o
+      painel do Freebuff faz (mesmo Electron 33 declarando `Electron/33.4.11`)
+      — e ele passava. **Anunciar Electron é o que passa, esconder é o que
+      reprova.**
+    - **Validado de ponta a ponta no app** (`tmp-turnstile-fluxo.mjs`): token
+      resolvido em 5 s, `Continue` no e-mail e a tela foi para
+      `freebuff.com/login/email?…step=verify` → **"Check your email"** com o
+      link enviado. Zero eventos de erro no console.
+    - **Instalador refeito e publicado**: `bun run build` + `bun run installer`
+      → `BrainUp-Setup.exe` 115.682.304 bytes; conferido dentro do pacote
+      (`browserLikeUA(` = 0, `CH_HINTS = {` = 0, `executeJavaScript` = 0);
+      subido com `tmp-appbuild-upload.mjs` (14 partes, manifesto `ok`) e
+      **SHA-256 conferido contra o site real**: baixado de
+      `/api/app-build/file` → `e0b1dcce22ebb8a1ed14ab9f109548534594dc5012a3cc039306ff513d5953be`
+      = local.
+    - **Fora do alcance desta correção**: o bloqueio do **Google** continua
+      sendo política do Google para apps embarcados (item 26), não UA — o
+      diálogo com o caminho por e-mail continua de pé. E o login ainda exige
+      reinstalar o app: quem tem a versão antiga no `%LOCALAPPDATA%\brainup-app`
+      continua com o código velho embutido.
+
+32. **Login pelo Google não completava — era a barreira do próprio app**
+    (30/10): 
+    - **Sintoma do usuário**: “aparece a conta para eu botar no Google lá, mas
+      não loga no app”. Capturado no `brainup.log` com hora exata:
+      `00:19:04,017 dialogo provedor: resposta 1` → `GET /o/oauth2/v2/auth` →
+      `GET /v3/signin/identifier` (**a conta aparece**) → `00:19:06,399 dialogo
+      provedor: resposta 1` (**bloqueou de novo 2 s depois**) → `GET
+      accounts.google.com/_/bscframe` e a janela parada num frame oculto.
+    - **Dois defeitos na mesma barreira** (`isBlockedProviderLogin` /
+      `explainProviderLogin` / `guardProvider`):
+      1. o atalho “Tentar o Google mesmo assim” gravava a URL alvo em
+         `proceedTo` e limpava no `.finally()` do `loadURL` — ou seja, liberava
+         **uma URL exata**. O redirect seguinte do Google já não batia e era
+         interceptado de novo. Por isso o log mostra **duas** respostas 1 a 2 s
+         de distância.
+      2. o handler `will-frame-navigate` tratava **subquadros**: um redirect
+         auxiliar do Google caía no diálogo e o “Tentar mesmo assim” fazia
+         `window.loadURL(urlDoFrame)` na janela **principal** — a tela ia parar
+         em `accounts.google.com/_/bscframe` (frame oculto, corpo vazio) e o
+         OAuth morria.
+    - **A premissa da barreira estava errada**: ela foi criada porque o Google
+      mostrava “esse navegador ou app pode não ser seguro”. Isso era consequência
+      da maquiagem de UA (item 31), não uma política incontornável. Prova: com a
+      barreira suspensa (`--allow-google`) o fluxo ia **do começo ao fim**.
+    - **Correção**: barreira **removida por inteiro** — `isBlockedProviderLogin`,
+      `explainProviderLogin`, `explainingProvider`/`proceedTo`, `ALLOW_GOOGLE`,
+      `guardProvider`, os 4 pontos de chamada e o handler
+      `will-frame-navigate` (que só existia para ela). Continuam
+      `opensInApp`/`isExternalAuth`, que mantêm o OAuth **dentro** do app e
+      mandam o resto para o navegador do sistema. `grep` no fonte e no pacote:
+      `guardProvider(` = 0.
+    - **Validado SEM a flag**, caminho real do usuário: clique em “Continue
+      with Google” → `identifier` → `challenge/pwd` → `SetSID` → de volta para
+      `site-…freebuff.page/`; `/api/me` **200** com `Fernando Alves
+      <fernando.220094@stjpoa.com.br>`; tela com “Olá, Fernando! 👋”; **zero
+      erros de console**. Contagem de diálogos no log **5 → 5** (nenhum novo).
+    - **Instalador refeito, publicado e reinstalado**: `BrainUp-Setup.exe`
+      115.681.792 bytes, SHA-256 local `345e1cc260ce975697d9f0a7aa62dec7af56b56b928e530300b370e288d63b36`
+      = baixado de `/api/app-build/file` no site real; instalado às 21:24 e
+      aberto (`guardProvider(` = 0 no instalado, item 31 presente).
+    - **Superado**: isto invalida a conclusão dos itens **26** e **28** (que
+      tratavam o bloqueio do Google como política fixa e mantinham
+      `--allow-google` como saída). O diálogo “O Google não deixa entrar por
+      dentro do app” **não existe mais**. Apple continua **não testado** (não
+      há conta Apple aqui); se falhar, o usuário verá a tela do próprio provedor
+      sem barreira nossa no meio.
+
+**Situação**: `app/` **versionado**, o **código desta rodada não está em
+commit** (`app/main.cjs`, `app/package.json` e `HANDOFF.md` modificados), o
+site **não foi publicado** (nenhum `src/` mudou) e o **instalador novo já está
+na produção** (SHA-256 conferido) e **instalado** na máquina às 21:24, com o
+app aberto. Pendente do usuário: refazer o login pelo Google na versão nova e
+decidir se commitamos.
 
 ## Pendente (importante)
 
