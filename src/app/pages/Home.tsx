@@ -1,11 +1,9 @@
 import { motion } from 'motion/react'
 import { ArrowRight, Medal, PenLine, ClipboardList, ListTodo } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { AssistantChat } from '../components/AssistantChat'
 import { DeckCard } from '../components/DeckCard'
-import { FamilySummary } from '../components/FamilySummary'
 import { Button, Card, Skeleton, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe, useMissions } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -59,63 +57,6 @@ function MissionsCard() {
           )
         })}
       </ul>
-    </Card>
-  )
-}
-
-/** Pomodoro de estudo: 25 min focado + 5 min de pausa, no Início. */
-function Pomodoro() {
-  const FOCUS = 25 * 60
-  const BREAK = 5 * 60
-  const [phase, setPhase] = useState<'focus' | 'break'>('focus')
-  const [seconds, setSeconds] = useState(FOCUS)
-  const [running, setRunning] = useState(false)
-
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => {
-      setSeconds((prev) => {
-        if (prev <= 1) {
-          const nextPhase = phase === 'focus' ? 'break' : 'focus'
-          setPhase(nextPhase)
-          setRunning(false)
-          return nextPhase === 'focus' ? FOCUS : BREAK
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [running, phase])
-
-  const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
-  const ss = String(seconds % 60).padStart(2, '0')
-
-  return (
-    <Card className="flex items-center gap-4 p-5">
-      <div className="min-w-0 flex-1">
-        <h2 className="text-[14px] font-semibold">Pomodoro ⏱️</h2>
-        <p className="mt-0.5 text-[12.5px] text-muted">
-          {phase === 'focus' ? 'Foque por 25 minutos — o celular fica de lado.' : 'Pausa de 5 minutos para respirar.'}
-        </p>
-      </div>
-      <p className="text-[30px] font-bold tabular-nums tracking-tight">
-        {mm}:{ss}
-      </p>
-      <div className="flex shrink-0 gap-1.5">
-        <Button variant={running ? 'secondary' : 'primary'} onClick={() => setRunning(!running)}>
-          {running ? 'Pausar' : 'Começar'}
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setRunning(false)
-            setPhase('focus')
-            setSeconds(FOCUS)
-          }}
-        >
-          Zerar
-        </Button>
-      </div>
     </Card>
   )
 }
@@ -296,11 +237,6 @@ export function Home() {
             </div>
           </div>
         </Card>
-      </div>
-
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <Pomodoro />
-        <FamilySummary />
       </div>
 
       <section className="mt-8">
