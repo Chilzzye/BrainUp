@@ -6,9 +6,12 @@
 //
 // Trocar de ambiente: `bun run start -- --preview` abre o preview em vez da
 // produção.
-const { app, BrowserWindow, Menu, clipboard, dialog, shell, session } = require('electron')
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+
+// Contas salvas (uma sessão por conta) — ver accounts.cjs.
+const contas = require('./accounts.cjs')
 
 // Instalador (Squirrel.Windows): o Setup chama o app com `--squirrel-install`,
 // `--squirrel-updated`, `--squirrel-uninstall` ou `--squirrel-obsolete` para
@@ -136,9 +139,78 @@ function pasteLoginLink() {
  */
 
 let window = null
+/** Partição em que a janela atual está rodando: de onde a próxima cópia de
+ *  cookies sai quando a conta muda. Na abertura já vai para a partição da
+ *  última conta — é isso que mantém o login ao reabrir o app. */
+let particaoAtual = contas.partitionAtual()
 
-function createWindow() {
-  window = new BrowserWindow({
+/** Ponte do site → processo principal (ver preload.js). */
+ipcMain.on('brainup:state', (event) => {
+  event.returnValue = contas.summary()
+})
+
+/** Recria a janela na partição pedida. A partição não muda em janela viva —
+ *  é trocar de conta = janela nova, com o site recarregado. */
+function abrirEm(particao) {
+  if (particao === particaoAtual && window) return
+  const antiga = window
+  // A nova janela nasce PRIMEIRO: destruir a antiga antes disso esvazia a
+  // janela do app e dispara `window-all-closed` → o app fecharia no meio da
+  // troca de conta.
+  createWindow(particao)
+  if (antiga && antiga !== window) {
+    try {
+      antiga.destroy()
+    } catch (error) {
+      log(`troca: janela antiga não fechou (${error})`)
+    }
+  }
+  if (window && !window.isVisible()) window.show()
+}
+
+ipcMain.handle('brainup:report', async (_event, account) => {
+  try {
+    const r = await contas.report(account, particaoAtual)
+    if (r.ok) {
+      log(`conta registrada: ${String(account?.sub || '').slice(0, 12)}… (${r.migrados ?? 0} cookies${r.recreate ? ', trocando de janela' : ''})`)
+      if (r.recreate) abrirEm(r.partition)
+      atualizarMenu()
+    }
+    return r
+  } catch (error) {
+    log(`conta: falha ao registrar (${error})`)
+    return { ok: false }
+  }
+})
+
+ipcMain.handle('brainup:switch', async (_event, sub) => {
+  const r = contas.switchTo(sub)
+  if (r.ok) {
+    log(`troca de conta → ${String(sub).slice(0, 12)}…`)
+    abrirEm(r.partition)
+    atualizarMenu()
+  }
+  return r
+})
+
+ipcMain.handle('brainup:add', async () => {
+  const r = contas.startAdd()
+  log('nova conta: janela em partição limpa')
+  abrirEm(r.partition)
+  atualizarMenu()
+  return r
+})
+
+ipcMain.handle('brainup:forget', async (_event, sub) => {
+  const r = await contas.forget(sub)
+  log(`conta esquecida: ${String(sub).slice(0, 12)}…`)
+  atualizarMenu()
+  return r
+})
+
+function createWindow(particao = particaoAtual) {
+  particaoAtual = particao
+  const nova = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 960,
@@ -147,15 +219,25 @@ function createWindow() {
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
-      // Nada de Node na página: o site continua sendo só um site.
+      // Nada de Node na página: o site continua sendo só um site. O preload é
+      // a única ponte, e ela expõe só as contas.
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+      // Cada conta na sua partição = a sessão de uma não apaga a da outra.
+      ...(particao ? { partition: particao } : {}),
     },
   })
 
-  window.once('ready-to-show', () => window.show())
-  keepAlive(window.webContents, 'janela principal')
+  window = nova
+  nova.once('ready-to-show', () => nova.show())
+  keepAlive(nova.webContents, 'janela principal')
+  // O site publicado pode não conhecer a ponte (a versão nova do site é um
+  // deploy separado), então quem registra a conta é o app: pergunta o /api/me
+  // depois de cada carga. É também isso que conclui a migração da sessão para
+  // a partição da conta — a segunda carga já sai da partição certa.
+  nova.webContents.on('did-finish-load', () => void reportarConta())
   log('janela criada')
 
   // (Removido o "chrome shim": o app injetava window.chrome.app/csi/loadTimes
@@ -167,19 +249,23 @@ function createWindow() {
   // rede caindo), a janela aparece assim mesmo — sem isso o app fica "aberto"
   // e invisível, que parece travamento.
   setTimeout(() => {
-    if (window && !window.isVisible()) window.show()
+    if (!nova.isDestroyed() && !nova.isVisible()) nova.show()
   }, 3000)
-  window.on('closed', () => { window = null })
+  // Só limpa a referência se esta janela ainda é a atual: durante uma troca
+  // de conta a antiga é destruída com a nova já viva.
+  nova.on('closed', () => {
+    if (window === nova) window = null
+  })
 
   // Site inacessível (502, queda da rede): em vez da página de erro do
   // provedor, um aviso com botão de tentar de novo.
   let loadOffered = false
   window.webContents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
-    if (!isMainFrame || code === -3 || loadOffered || !window) return // -3 = navegação cancelada
+    if (!isMainFrame || code === -3 || loadOffered || nova.isDestroyed()) return // -3 = navegação cancelada
     loadOffered = true
     log(`did-fail-load: ${code} ${description}`)
     void dialog
-      .showMessageBox(window, {
+      .showMessageBox(nova, {
         type: 'warning',
         title: 'Sem conexão',
         message: 'Não consegui carregar o site',
@@ -190,7 +276,7 @@ function createWindow() {
       })
       .then(({ response }) => {
         loadOffered = false
-        if (response === 0 && window) void window.loadURL(START_URL)
+        if (response === 0 && !nova.isDestroyed()) void nova.loadURL(START_URL)
       })
       .catch(() => {
         loadOffered = false
@@ -199,7 +285,7 @@ function createWindow() {
 
   // Alvos novos (pop-up de login, target=_blank): mesma origem ou do
   // Freebuff abrem em janela do app; o resto, no navegador do sistema.
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  nova.webContents.setWindowOpenHandler(({ url }) => {
     if (!opensInApp(url)) {
       void shell.openExternal(url)
       return { action: 'deny' }
@@ -208,7 +294,7 @@ function createWindow() {
   })
 
   // Navegação interna continua no app; sair da origem vai para o navegador.
-  window.webContents.on('will-navigate', (event, url) => {
+  nova.webContents.on('will-navigate', (event, url) => {
     if (!opensInApp(url)) {
       event.preventDefault()
       void shell.openExternal(url)
@@ -224,7 +310,7 @@ function createWindow() {
 
   // Pop-up de login (Google) nasce daqui: entra no app e segue as mesmas regras
   // da janela principal — provedor de login dentro, o resto no navegador.
-  window.webContents.on('did-create-window', (popup) => {
+  nova.webContents.on('did-create-window', (popup) => {
     popup.webContents.setWindowOpenHandler(({ url }) => {
       if (!opensInApp(url)) {
         void shell.openExternal(url)
@@ -234,7 +320,110 @@ function createWindow() {
     })
   })
 
-  void window.loadURL(START_URL)
+  void nova.loadURL(START_URL)
+}
+
+/** Pergunta ao site quem está logado e registra a conta no app. Roda depois
+ *  de cada carga — é ela que conclui a migração da sessão para a partição da
+ *  conta (a segunda carga já nasce na partição certa). */
+async function reportarConta() {
+  if (!window) return
+  try {
+    const me = await window.webContents.executeJavaScript(
+      `fetch('/api/me', { headers: { accept: 'application/json' } })
+         .then((r) => (r.ok ? r.json() : null))
+         .catch(() => null)`,
+    )
+    const user = me?.user
+    if (!user?.sub) return // sem sessão: tela de login, nada a registrar
+    const r = await contas.report(
+      { sub: user.sub, name: user.name, email: user.email, picture: user.picture },
+      particaoAtual,
+    )
+    if (!r.ok) return
+    log(
+      `conta no app: ${user.name || user.email || String(user.sub).slice(0, 12)}…` +
+        ` (${r.migrados ?? 0} cookies${r.recreate ? ', trocando de janela' : ''})`,
+    )
+    if (r.recreate) {
+      abrirEm(r.partition)
+      return
+    }
+    atualizarMenu()
+  } catch (error) {
+    log(`conta: falha ao registrar (${error})`)
+  }
+}
+
+/** Menu inteiro como função: só a seção "Conta" muda, mas ela muda sempre
+ *  que a conta ativa troca — por isso o menu é reconstruído, não editado. */
+function atualizarMenu() {
+  const { current, accounts } = contas.state()
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'Conta',
+        submenu: [
+          ...accounts.map((a) => ({
+            label: `${a.sub === current ? '✓  ' : '    '}${a.name || a.email || 'Conta'}`,
+            click: () => {
+              const r = contas.switchTo(a.sub)
+              if (r.ok) {
+                log(`menu: troca de conta → ${a.sub.slice(0, 12)}…`)
+                abrirEm(r.partition)
+              }
+            },
+          })),
+          ...(accounts.length ? [{ type: 'separator' }] : []),
+          {
+            label: 'Entrar com outra conta…',
+            click: () => {
+              log('menu: nova conta (partição limpa)')
+              abrirEm(contas.startAdd().partition)
+            },
+          },
+        ],
+      },
+      {
+        label: 'BrainUp',
+        submenu: [
+          { role: 'about', label: 'Sobre o app' },
+          { type: 'separator' },
+          { role: 'quit', label: 'Sair' },
+        ],
+      },
+      {
+        label: 'Entrar',
+        submenu: [
+          { label: 'Colar link de acesso', accelerator: 'CmdOrCtrl+Shift+L', click: pasteLoginLink },
+          { label: 'Abrir meu e-mail (pegar o link)', accelerator: 'CmdOrCtrl+Shift+M', click: () => void shell.openExternal('https://mail.google.com') },
+        ],
+      },
+      {
+        label: 'Editar',
+        submenu: [
+          { role: 'undo', label: 'Desfazer' },
+          { role: 'redo', label: 'Refazer' },
+          { type: 'separator' },
+          { role: 'cut', label: 'Recortar' },
+          { role: 'copy', label: 'Copiar' },
+          { role: 'paste', label: 'Colar' },
+          { role: 'selectAll', label: 'Selecionar tudo' },
+        ],
+      },
+      {
+        label: 'Exibir',
+        submenu: [
+          { role: 'reload', label: 'Recarregar' },
+          { role: 'zoomIn', label: 'Aumentar' },
+          { role: 'zoomOut', label: 'Diminuir' },
+          { role: 'resetZoom', label: 'Tamanho real' },
+          { type: 'separator' },
+          { role: 'togglefullscreen', label: 'Tela cheia' },
+        ],
+      },
+    ]),
+  )
 }
 
 // Uma única instância: abrir de novo só traz a janela existente para frente.
@@ -290,49 +479,9 @@ if (!app.requestSingleInstanceLock()) {
     })
 
     // Menu mínimo: acelerações de copiar/colar (indispensáveis para colar o
-    // link de acesso) e o item que conclui o login a partir do e-mail.
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        {
-          label: 'BrainUp',
-          submenu: [
-            { role: 'about', label: 'Sobre o app' },
-            { type: 'separator' },
-            { role: 'quit', label: 'Sair' },
-          ],
-        },
-        {
-          label: 'Entrar',
-          submenu: [
-            { label: 'Colar link de acesso', accelerator: 'CmdOrCtrl+Shift+L', click: pasteLoginLink },
-            { label: 'Abrir meu e-mail (pegar o link)', accelerator: 'CmdOrCtrl+Shift+M', click: () => void shell.openExternal('https://mail.google.com') },
-          ],
-        },
-        {
-          label: 'Editar',
-          submenu: [
-            { role: 'undo', label: 'Desfazer' },
-            { role: 'redo', label: 'Refazer' },
-            { type: 'separator' },
-            { role: 'cut', label: 'Recortar' },
-            { role: 'copy', label: 'Copiar' },
-            { role: 'paste', label: 'Colar' },
-            { role: 'selectAll', label: 'Selecionar tudo' },
-          ],
-        },
-        {
-          label: 'Exibir',
-          submenu: [
-            { role: 'reload', label: 'Recarregar' },
-            { role: 'zoomIn', label: 'Aumentar' },
-            { role: 'zoomOut', label: 'Diminuir' },
-            { role: 'resetZoom', label: 'Tamanho real' },
-            { type: 'separator' },
-            { role: 'togglefullscreen', label: 'Tela cheia' },
-          ],
-        },
-      ]),
-    )
+    // link de acesso), o item que conclui o login a partir do e-mail e o
+    // seletor de contas — montado de novo a cada troca de conta.
+    atualizarMenu()
 
     // Sessão persistente: você continua logado ao fechar e abrir o app.
     // Permissões mínimas — o app não precisa de câmera/microfone/geolocalização.

@@ -6,7 +6,7 @@ import { Lock, Moon, Plus, Sun } from 'lucide-react'
 import { INTERESTS, SCHOOL_YEARS, THEMES, subjectsForYear, type SchoolYear, type TextSize } from '../../shared/types'
 import { SCHOOL_OPTIONS } from '../../shared/schools'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, Select, useToast } from '../components/ui'
-import { forgetAccount, listAccounts, type KnownAccount } from '../lib/accounts'
+import { addAccount, forgetAccount, isNativeApp, listAccounts, switchToAccount, type KnownAccount } from '../lib/accounts'
 import { api, useApiMutation, useMe, useMyClasses, useRewards } from '../lib/api'
 import { cx } from '../lib/cx'
 
@@ -725,7 +725,11 @@ export function Settings() {
         open={switcher}
         onClose={() => setSwitcher(false)}
         title="Trocar de conta"
-        description="Contas usadas neste dispositivo. Para entrar em outra, você autentica de novo no Freebuff — nenhuma senha é guardada aqui."
+        description={
+          isNativeApp()
+            ? 'Contas salvas neste app. Cada uma fica com a própria sessão: trocar não pede login de novo, e nenhuma senha é guardada.'
+            : 'Contas usadas neste dispositivo. Para entrar em outra, você autentica de novo no Freebuff — nenhuma senha é guardada aqui.'
+        }
         footer={<Button onClick={() => setSwitcher(false)}>Fechar</Button>}
       >
         <ul className="flex flex-col gap-2">
@@ -751,12 +755,27 @@ export function Settings() {
                   <span className="block truncate text-[13.5px] font-medium">{account.name ?? 'Conta'}</span>
                   {account.email && <span className="block truncate text-[12px] text-muted">{account.email}</span>}
                 </span>
-                <a
-                  href={signInUrl('/')}
-                  className="inline-flex h-8 shrink-0 items-center rounded-tile border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-muted transition-colors hover:border-accent hover:text-accent"
-                >
-                  Entrar
-                </a>
+                {isNativeApp() ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // A janela muda para a partição desta conta: a sessão
+                      // dela continua salva, então entra direto.
+                      setSwitcher(false)
+                      void switchToAccount(account.sub)
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center rounded-tile border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-muted transition-colors hover:border-accent hover:text-accent"
+                  >
+                    Entrar
+                  </button>
+                ) : (
+                  <a
+                    href={signInUrl('/')}
+                    className="inline-flex h-8 shrink-0 items-center rounded-tile border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-muted transition-colors hover:border-accent hover:text-accent"
+                  >
+                    Entrar
+                  </a>
+                )}
                 <button
                   type="button"
                   aria-label={`Remover ${account.name ?? account.email ?? 'conta'} deste dispositivo`}
@@ -771,13 +790,29 @@ export function Settings() {
               </li>
             ))}
         </ul>
-        <a
-          href={signInUrl('/')}
-          className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-control bg-accent px-4 text-[13.5px] font-medium text-white transition-colors hover:opacity-90"
-        >
-          <Plus className="size-4" />
-          Adicionar nova conta
-        </a>
+                {/* No navegador é o link de login; no app abre uma partição
+                    limpa, para a conta nova não sobrescrever a atual. */}
+                {isNativeApp() ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwitcher(false)
+                      void addAccount()
+                    }}
+                    className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-control bg-accent px-4 text-[13.5px] font-medium text-white transition-colors hover:opacity-90"
+                  >
+                    <Plus className="size-4" />
+                    Adicionar nova conta
+                  </button>
+                ) : (
+                  <a
+                    href={signInUrl('/')}
+                    className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-control bg-accent px-4 text-[13.5px] font-medium text-white transition-colors hover:opacity-90"
+                  >
+                    <Plus className="size-4" />
+                    Adicionar nova conta
+                  </a>
+                )}
       </Dialog>
       <ConfirmDialog open={confirm === 'reset'} onClose={() => setConfirm(null)} onConfirm={() => reset.mutate(undefined)} loading={reset.isPending} title="Restaurar baralhos de exemplo?" description="Seus baralhos atuais e o progresso serão substituídos." confirmLabel="Restaurar" />
       <ConfirmDialog open={confirm === 'clear'} onClose={() => setConfirm(null)} onConfirm={() => clear.mutate(undefined)} loading={clear.isPending} title="Limpar sua biblioteca?" description="Todos os baralhos, cartões e sessões serão apagados." confirmLabel="Limpar tudo" />
