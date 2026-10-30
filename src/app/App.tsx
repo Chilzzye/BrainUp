@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { THEMES } from '../shared/types'
@@ -9,30 +9,42 @@ import { Shell } from './components/Shell'
 import { Spinner, ToastProvider } from './components/ui'
 import { ApiError, useMe } from './lib/api'
 import { rememberAccount } from './lib/accounts'
-import { ActivitiesPage } from './pages/Activities'
-import { About } from './pages/About'
+// Ficam eager as que precisam aparecer INSTANTANEAMENTE: o ramo 401 do Gate
+// mostra Privacidade/Baixar/SignIn logo após o /me responder, e é a primeira
+// tela de quem chega sem conta — um lazy atrasaria a entrada.
+// Onboarding e Teacher* saem sob demanda (a borda externa do App cobre).
 import { Baixar } from './pages/Baixar'
-import { Deck } from './pages/Deck'
-import { Familia } from './pages/Familia'
-import { Flashcards } from './pages/Flashcards'
-import { Gabarito } from './pages/Gabarito'
-import { Review } from './pages/Review'
-import { GoalsPage } from './pages/Goals'
-import { Help } from './pages/Help'
-import { Home } from './pages/Home'
-import { Learn } from './pages/Learn'
-import { Library } from './pages/Library'
-import { Match } from './pages/Match'
-import { Onboarding } from './pages/Onboarding'
-import { PlayPage } from './pages/Play'
-import { Pratica } from './pages/Pratica'
 import { Privacidade } from './pages/Privacidade'
-import { RewardsPage } from './pages/Rewards'
-import { Settings } from './pages/Settings'
 import { SetupNeeded, SignIn } from './pages/SignIn'
-import { StatsPage } from './pages/Stats'
-import { Trilha } from './pages/Trilha'
-import { TeacherClasses, TeacherHome, TeacherPending } from './pages/Teacher'
+
+/** Demais páginas: uma por rota, carregadas na primeira visita.
+ *  Sem isto o build junta as 30 num único chunk de 842 kB e o Vite avisa toda
+ *  vez que passa de 500 kB — não é só ruído, é o aluno baixando a página do
+ *  professor junto com a própria. O import dinâmico é a única fronteira que o
+ *  rolldown enxerga para dividir (o codeSplitting já vem ligado). */
+const ActivitiesPage = lazy(() => import('./pages/Activities').then((m) => ({ default: m.ActivitiesPage })))
+const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })))
+const Deck = lazy(() => import('./pages/Deck').then((m) => ({ default: m.Deck })))
+const Familia = lazy(() => import('./pages/Familia').then((m) => ({ default: m.Familia })))
+const Flashcards = lazy(() => import('./pages/Flashcards').then((m) => ({ default: m.Flashcards })))
+const Gabarito = lazy(() => import('./pages/Gabarito').then((m) => ({ default: m.Gabarito })))
+const Review = lazy(() => import('./pages/Review').then((m) => ({ default: m.Review })))
+const GoalsPage = lazy(() => import('./pages/Goals').then((m) => ({ default: m.GoalsPage })))
+const Help = lazy(() => import('./pages/Help').then((m) => ({ default: m.Help })))
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })))
+const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn })))
+const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
+const Match = lazy(() => import('./pages/Match').then((m) => ({ default: m.Match })))
+const PlayPage = lazy(() => import('./pages/Play').then((m) => ({ default: m.PlayPage })))
+const Pratica = lazy(() => import('./pages/Pratica').then((m) => ({ default: m.Pratica })))
+const RewardsPage = lazy(() => import('./pages/Rewards').then((m) => ({ default: m.RewardsPage })))
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
+const StatsPage = lazy(() => import('./pages/Stats').then((m) => ({ default: m.StatsPage })))
+const Trilha = lazy(() => import('./pages/Trilha').then((m) => ({ default: m.Trilha })))
+const Onboarding = lazy(() => import('./pages/Onboarding').then((m) => ({ default: m.Onboarding })))
+const TeacherHome = lazy(() => import('./pages/Teacher').then((m) => ({ default: m.TeacherHome })))
+const TeacherClasses = lazy(() => import('./pages/Teacher').then((m) => ({ default: m.TeacherClasses })))
+const TeacherPending = lazy(() => import('./pages/Teacher').then((m) => ({ default: m.TeacherPending })))
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
 
@@ -201,7 +213,12 @@ export function App() {
     <QueryClientProvider client={client}>
       <ToastProvider>
         <BrowserRouter>
-          <Gate />
+          {/* Borda de segurança para as três rotas que ficam FORA do Shell
+              (flashcards/learn/match). As do Shell têm a borda dentro dele,
+              para que a troca de rota não piqual o menu lateral junto. */}
+          <Suspense fallback={<div className="grid min-h-screen place-items-center"><Spinner /></div>}>
+            <Gate />
+          </Suspense>
         </BrowserRouter>
       </ToastProvider>
     </QueryClientProvider>

@@ -1,11 +1,11 @@
 import { ChartColumn, ClipboardList, CircleHelp, Ellipsis, Flame, Gamepad2, HeartHandshake, House, Layers, ListChecks, Map as MapIcon, Settings, School, Star, Target, Trophy, Users } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
 import { AVATARS, BRAND } from '../../shared/types'
 import { useMe, useRewards } from '../lib/api'
 import { cx } from '../lib/cx'
-import { Avatar, Dialog } from './ui'
+import { Avatar, Dialog, Spinner } from './ui'
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -143,7 +143,11 @@ export function Shell() {
 
       <div className="lg:pl-[236px]">
         <main className="mx-auto max-w-[1120px] px-5 py-8 pb-24 sm:px-8 sm:py-10 lg:pb-10">
-          <Outlet />
+          {/* As páginas são lazy: o spinner fica SÓ no conteúdo, o menu continua
+              de pé — sem isto a troca de rota mostraria a tela inteira em branco. */}
+          <Suspense fallback={<div className="grid min-h-[50vh] place-items-center"><Spinner /></div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 
