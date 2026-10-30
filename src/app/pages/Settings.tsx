@@ -652,6 +652,16 @@ export function Settings() {
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Dados</h2>
         <div className="mt-3 divide-y divide-line rounded-card bg-surface shadow-card">
+          {/* Privacidade no topo: é o item de leitura, o que vale abrir antes. */}
+          <Link to="/privacidade" className="flex items-center gap-3 p-4 transition-colors hover:bg-surface-2">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Política de privacidade</span>
+              <span className="block text-[12.5px] text-muted">O que o BrainUp guarda, com quem compartilha e como exercer seus direitos sobre os dados.</span>
+            </span>
+            <span className="inline-flex h-9 shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-[0_1px_1px_rgb(20_20_24/0.04)]">
+              Ler
+            </span>
+          </Link>
           {isStudent && (
           <div className="flex items-center gap-3 p-4">
             <span className="min-w-0 flex-1">
@@ -659,17 +669,6 @@ export function Settings() {
               <span className="block text-[12.5px] text-muted">Substitui sua biblioteca pelos três baralhos iniciais.</span>
             </span>
             <Button onClick={() => setConfirm('reset')}>Restaurar</Button>
-          </div>
-          )}
-          {isStudent && (
-          <div className="flex items-center gap-3 p-4">
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13.5px] font-medium">Limpar biblioteca</span>
-              <span className="block text-[12.5px] text-muted">Apaga todos os baralhos, cartões e sessões. Não dá para desfazer.</span>
-            </span>
-            <Button variant="danger" onClick={() => setConfirm('clear')}>
-              Limpar
-            </Button>
           </div>
           )}
           <div className="flex items-center gap-3 p-4">
@@ -698,6 +697,18 @@ export function Settings() {
               Importar
             </Button>
           </div>
+          {/* As duas destrutivas ficam por baixo de tudo, a mais radical na última linha. */}
+          {isStudent && (
+          <div className="flex items-center gap-3 p-4">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">Limpar biblioteca</span>
+              <span className="block text-[12.5px] text-muted">Apaga todos os baralhos, cartões e sessões. Não dá para desfazer.</span>
+            </span>
+            <Button variant="danger" onClick={() => setConfirm('clear')}>
+              Limpar
+            </Button>
+          </div>
+          )}
           <div className="flex items-center gap-3 p-4">
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px] font-medium text-danger">Deletar conta</span>
@@ -707,15 +718,6 @@ export function Settings() {
               Deletar conta
             </Button>
           </div>
-          <Link to="/privacidade" className="flex items-center gap-3 p-4 transition-colors hover:bg-surface-2">
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13.5px] font-medium">Política de privacidade</span>
-              <span className="block text-[12.5px] text-muted">O que o BrainUp guarda, com quem compartilha e como exercer seus direitos sobre os dados.</span>
-            </span>
-            <span className="inline-flex h-9 shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-[0_1px_1px_rgb(20_20_24/0.04)]">
-              Ler
-            </span>
-          </Link>
         </div>
       </section>
 
