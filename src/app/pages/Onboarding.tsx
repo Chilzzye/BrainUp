@@ -11,7 +11,7 @@ import { Button, Input, Select, Spinner } from '../components/ui'
 import { Logo } from '../components/Shell'
 
 type Msg = { from: 'bot' | 'user'; text: string }
-type Step = 'role' | 'interests' | 'year' | 'school' | 'difficulties' | 'teacher' | 'confirm' | 'entering'
+type Step = 'role' | 'interests' | 'year' | 'school' | 'difficulties' | 'teacher' | 'consent' | 'confirm' | 'entering'
 
 /**
  * The welcome chat: shown once, before the main interface, standing in for the
@@ -30,6 +30,10 @@ export function Onboarding() {
   const [uf, setUf] = useState('')
   const [school, setSchool] = useState('')
   const [difficult, setDifficult] = useState<string[]>([])
+  // Consentimento de responsável (menores): contato + como fica sabendo.
+  const [guardianName, setGuardianName] = useState('')
+  const [guardianEmail, setGuardianEmail] = useState('')
+  const [guardianLink, setGuardianLink] = useState<'email' | 'other'>('email')
   // Professor: registro funcional (comprovação) + escola onde leciona.
   const [isTeacher, setIsTeacher] = useState(false)
   const [registry, setRegistry] = useState('')
@@ -38,7 +42,15 @@ export function Onboarding() {
   const [isFamily, setIsFamily] = useState(false)
 
   const finish = useApiMutation(
-    (answers: { interests: string[]; schoolYear: SchoolYear | null; school: string; difficulties: string[]; role?: 'teacher' | 'family'; registry?: string }) =>
+    (answers: {
+      interests: string[]
+      schoolYear: SchoolYear | null
+      school: string
+      difficulties: string[]
+      role?: 'teacher' | 'family'
+      registry?: string
+      guardian?: { name: string; email: string; link: 'email' | 'other' }
+    }) =>
       api<{ ok: boolean }>('/me/onboarding', { method: 'POST', json: answers }),
     ['me', 'decks'],
     { onSuccess: () => navigate('/', { replace: true }) },
@@ -164,18 +176,48 @@ export function Onboarding() {
     const text = difficult.length > 0 ? difficult.join(', ') : 'Nenhuma por enquanto'
     setMessages((prev) => [...prev, { from: 'user', text }])
     setStep('confirm')
+    // Menor de idade (tudo, menos a 3ª série do EM): antes de criar a conta,
+    // o responsável autoriza — nome, contato e como fica sabendo.
+    const minor = Boolean(year) && year !== 'em-3'
     window.setTimeout(() => {
       say(
         difficult.length > 0
           ? `Anotado! Vou montar um baralho de ${difficult.length === 1 ? 'cada matéria' : 'cada matéria'} com o conteúdo do seu ano — e dá para ajustar depois nas Configurações.`
           : 'Tudo bem! Você pode contar depois nas Configurações.',
       )
-      say('Seu plano está pronto — boa aprendizagem! 🚀')
+      if (minor) {
+        window.setTimeout(() => {
+          say('Última perguntinha: quem é o seu responsável legal e como ele fica sabendo dos seus estudos aqui? Menores de idade precisam da autorização dele.')
+          setStep('consent')
+        }, 900)
+      } else {
+        say('Seu plano está pronto — boa aprendizagem! 🚀')
+        window.setTimeout(() => {
+          setStep('entering')
+          finish.mutate({ interests: picked, schoolYear: year, school: school.trim(), difficulties: difficult })
+        }, 1700)
+      }
     }, 700)
+  }
+
+  /** Consentimento do responsável: gravado junto do onboarding (e o
+   *  PUT /me/consent cobre quem já passou por aqui, pelas Configurações). */
+  function sendConsent() {
+    if (step !== 'consent') return
+    if (guardianName.trim().length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guardianEmail.trim())) return
+    setMessages((prev) => [...prev, { from: 'user', text: `${guardianName.trim()} · ${guardianEmail.trim()}` }])
+    setStep('confirm')
     window.setTimeout(() => {
+      say('Seu plano está pronto — boa aprendizagem! 🚀')
       setStep('entering')
-      finish.mutate({ interests: picked, schoolYear: year, school: school.trim(), difficulties: difficult })
-    }, 2400)
+      finish.mutate({
+        interests: picked,
+        schoolYear: year,
+        school: school.trim(),
+        difficulties: difficult,
+        guardian: { name: guardianName.trim(), email: guardianEmail.trim().toLowerCase(), link: guardianLink },
+      })
+    }, 800)
   }
 
   function skip() {
@@ -225,7 +267,7 @@ export function Onboarding() {
               <button
                 type="button"
                 className="font-medium underline"
-                onClick={() => (isFamily ? sendFamily() : isTeacher ? sendTeacher() : step === 'year' ? pickYear(year ?? 'ef2-7') : step === 'school' ? sendSchool() : step === 'difficulties' ? sendDifficulties() : sendInterests())}
+                onClick={() => (isFamily ? sendFamily() : isTeacher ? sendTeacher() : step === 'consent' ? sendConsent() : step === 'year' ? pickYear(year ?? 'ef2-7') : step === 'school' ? sendSchool() : step === 'difficulties' ? sendDifficulties() : sendInterests())}
               >
                 Tentar de novo
               </button>
@@ -446,6 +488,57 @@ export function Onboarding() {
               </button>
               <Button variant="primary" onClick={sendDifficulties}>
                 {difficult.length > 0 ? `Criar meus baralhos (${difficult.length})` : 'Concluir'}
+                <ArrowRight />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 'consent' && (
+          <div className="border-t border-line pt-5">
+            <p className="text-[13px] font-medium">Responsável legal</p>
+            <p className="mt-0.5 text-[12px] text-faint">
+              Menores de idade precisam da autorização de um responsável. Guardamos o contato com a data — só isso, e dá para pedir para remover depois nas Configurações.
+            </p>
+            <Input className="mt-2" placeholder="Nome do responsável" value={guardianName} maxLength={80} onChange={(e) => setGuardianName(e.target.value)} />
+            <Input
+              className="mt-2"
+              type="email"
+              placeholder="E-mail do responsável"
+              value={guardianEmail}
+              maxLength={160}
+              onChange={(e) => setGuardianEmail(e.target.value)}
+            />
+            <p className="mt-4 text-[13px] font-medium">Como o responsável fica sabendo das novidades</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {([
+                ['email', 'Recebe e-mails por aqui'],
+                ['other', 'Prefiro combinar por outro canal'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={guardianLink === id}
+                  onClick={() => setGuardianLink(id)}
+                  className={cx(
+                    'h-9 rounded-control px-3.5 text-[13.5px] font-medium transition-colors',
+                    guardianLink === id ? 'bg-accent text-white' : 'border border-line-strong bg-surface text-muted hover:text-fg',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <button type="button" onClick={skip} className="text-[13px] text-faint transition-colors hover:text-muted">
+                Agora não
+              </button>
+              <Button
+                variant="primary"
+                onClick={sendConsent}
+                disabled={guardianName.trim().length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guardianEmail.trim())}
+              >
+                Autorizar e entrar
                 <ArrowRight />
               </Button>
             </div>

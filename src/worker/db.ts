@@ -42,8 +42,10 @@ const SCHEMA = [
     streak INTEGER NOT NULL DEFAULT 0,
     mastery INTEGER NOT NULL DEFAULT 0,
     next_due INTEGER,
-    last_seen INTEGER
-  )`,
+    last_seen INTEGER,
+    stability REAL,
+    difficulty REAL
+  )`, 
   `CREATE INDEX IF NOT EXISTS progress_deck ON card_progress(owner_sub, deck_id)`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -388,7 +390,28 @@ const MIGRATIONS = [
   `ALTER TABLE profile ADD COLUMN teacher_pending INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE profile ADD COLUMN teacher_token TEXT`,
   `ALTER TABLE profile ADD COLUMN teacher_requested_at INTEGER`,
+  // Revisão espaçada FSRS: estabilidade (dias até 90% de retenção) e
+  // dificuldade (1–10) de cada cartão. Linhas antigas ficam NULL e ganham o
+  // estado na primeira revisão depois da migração.
+  `ALTER TABLE card_progress ADD COLUMN stability REAL`,
+  `ALTER TABLE card_progress ADD COLUMN difficulty REAL`,
+  // Consentimento de responsável (LGPD, menores): quem criou a conta declara
+  // o vínculo e o contato do responsável. Guardado com data porque é prova
+  // registral (e o backup /account/export leva junto — é dado do titular).
+  `ALTER TABLE profile ADD COLUMN guardian_name TEXT`,
+  `ALTER TABLE profile ADD COLUMN guardian_email TEXT`,
+  `ALTER TABLE profile ADD COLUMN guardian_link TEXT`,
+  `ALTER TABLE profile ADD COLUMN consent_at INTEGER`,
 ]
+
+// Digest semanal da família: quando o último e-mail saiu (1 linha por conta
+// de responsável) — é o que segura a cadência de 7 dias do resumo por e-mail.
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS family_digests (
+    family_sub TEXT PRIMARY KEY,
+    sent_at INTEGER NOT NULL
+  )`,
+)
 
 let ready: Promise<void> | undefined
 

@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { CARD_SELECT, DECK_SELECT, hueFor, id, mapCard, mapDeck, mapSession, now } from '../db'
 import type { AppContext } from '../env'
+import { elapsedSince, gradeFor, schedule } from '../../shared/fsrs'
 import { INTERESTS, type SessionResult, type StudyMode } from '../../shared/types'
 
 export const decks = new Hono<AppContext>()
@@ -103,6 +104,92 @@ function cleanCards(input: { term?: string; definition?: string }[] | undefined)
     .slice(0, 500)
 }
 
+/** Quebra o texto inteiro em linhas de c\u00E9lulas respeitando aspas (RFC 4180):
+ *  aspas guardam separador, aspas duplas escapadas E quebra de linha \u2014 \u00E9 o
+ *  que faz o CSV ida-e-volta com defini\u00E7\u00E3o multilinha n\u00E3o perder cart\u00E3o. */
+function parseRows(text: string, delimiter: string): string[][] {
+  const rows: string[][] = []
+  let cells: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"'
+          i += 1
+        } else quoted = false
+      } else if (ch !== '\r') cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === delimiter) {
+      cells.push(cell)
+      cell = ''
+    } else if (ch === '\n') {
+      cells.push(cell)
+      rows.push(cells)
+      cells = []
+      cell = ''
+    } else if (ch !== '\r') cell += ch
+  }
+  if (cell.length > 0 || cells.length > 0) {
+    cells.push(cell)
+    rows.push(cells)
+  }
+  return rows.map((row) => row.map((value) => value.trim()))
+}
+
+/** L\u00EA o que o usu\u00E1rio exportou ou colou. O formato \u00E9 escolhido pela PRIMEIRA
+ *  linha e vale para o arquivo inteiro: tab = Anki/TSV, ';' = Excel pt-BR,
+ *  ',' = CSV cl\u00E1ssico, sen\u00E3o o formato do app ("termo - defini\u00E7\u00E3o"). Linha de
+ *  cabe\u00E7alho (Frente/Verso) cai fora; linha sem par v\u00E1lida \u00E9 ignorada. */
+export function parseCardTable(raw: string): { term: string; definition: string }[] {
+  const text = raw.replace(/^\uFEFF/, '') // BOM que o Excel e o Anki escrevem
+  if (!text.trim()) return []
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? ''
+  const mode = firstLine.includes('\t') ? 'tsv' : firstLine.includes(';') ? 'semi' : firstLine.includes(',') ? 'comma' : 'line'
+  const HEAD = /^(frente|front|termo|term|pergunta|question)$/i
+  const BACK = /^(verso|back|defini[c\u00E7][a\u00E3]o|definition|resposta|answer)$/i
+  const pairs: { term: string; definition: string }[] = []
+  const push = (term: string, definition: string) => {
+    const t = term.trim()
+    const d = definition.trim()
+    if (!t || !d || (HEAD.test(t) && BACK.test(d))) return
+    pairs.push({ term: t.slice(0, 300), definition: d.slice(0, 600) })
+  }
+
+  if (mode === 'line') {
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.trim().match(/^([^\t\u2013\u2014:]+?)\s*(?:\t|\s[-\u2013\u2014]\s|\s*:\s+)\s*(.+)$/)
+      if (match) push(match[1], match[2])
+      if (pairs.length >= 500) break
+    }
+    return pairs
+  }
+
+  const delimiter = mode === 'tsv' ? '\t' : mode === 'semi' ? ';' : ','
+  const rows = parseRows(text, delimiter)
+  for (const cells of rows) {
+    // TSV do Anki: 3\u00AA coluna s\u00E3o tags \u2014 n\u00E3o vira defini\u00E7\u00E3o.
+    push(cells[0] ?? '', mode === 'tsv' ? cells[1] ?? '' : cells.slice(1).join(delimiter))
+    if (pairs.length >= 500) break
+  }
+  return pairs
+}
+
+/** Nome de arquivo seguro (ASCII, sem acento) para o download. */
+function fileSlug(title: string): string {
+  return (
+    title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase()
+      .slice(0, 48) || 'baralho'
+  )
+}
+
 decks.post('/:id/cards', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
@@ -122,6 +209,98 @@ decks.post('/:id/cards', async (c) => {
   statements.push(db.prepare(`UPDATE decks SET updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(t, owner, deckId))
   for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
   return privateJson(c, { added: cards.length }, 201)
+})
+
+/** Anexa pares já validados a um baralho existente (usado pelo import). */
+async function appendCards(db: D1Database, owner: string, deckId: string, cards: { term: string; definition: string }[]): Promise<number> {
+  const top = await db.prepare(`SELECT COALESCE(MAX(position), -1) AS p FROM cards WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId).first<{ p: number }>()
+  const t = now()
+  const statements = cards.map((card, i) =>
+    db
+      .prepare(`INSERT INTO cards (id, owner_sub, deck_id, term, definition, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id(), owner, deckId, card.term, card.definition, (top?.p ?? -1) + 1 + i, t + i),
+  )
+  statements.push(db.prepare(`UPDATE decks SET updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(t, owner, deckId))
+  for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
+  return cards.length
+}
+
+/** Importa um arquivo colado num baralho existente (CSV, Anki/TSV ou texto). */
+decks.post('/:id/import', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const deckId = c.req.param('id')
+  const deck = await db.prepare(`SELECT id FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId).first()
+  if (!deck) return c.json({ error: 'Não encontrado.' }, 404)
+  const input = await c.req.json<{ text?: unknown }>().catch(() => ({}) as { text?: unknown })
+  const cards = parseCardTable(typeof input.text === 'string' ? input.text : '')
+  if (cards.length === 0) {
+    return c.json({ error: 'Não consegui ler nenhum cartão neste arquivo.', message: 'Confira se é CSV, TSV (Anki) ou linhas no formato "termo - definição".' }, 400)
+  }
+  const added = await appendCards(db, owner, deckId, cards)
+  return privateJson(c, { added }, 201)
+})
+
+/** Cria um baralho novo a partir de um arquivo/colagem. */
+decks.post('/import', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const input = await c.req.json<{ title?: unknown; text?: unknown; description?: unknown }>().catch(() => ({}) as { title?: unknown; text?: unknown; description?: unknown })
+  const cards = parseCardTable(typeof input.text === 'string' ? input.text : '')
+  if (cards.length === 0) {
+    return c.json({ error: 'Não consegui ler nenhum cartão neste arquivo.', message: 'Confira se é CSV, TSV (Anki) ou linhas no formato "termo - definição".' }, 400)
+  }
+  const title = (typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 80) : '') || 'Baralho importado'
+  const deckId = id()
+  const t = now()
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(`INSERT INTO decks (id, owner_sub, title, description, hue, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(deckId, owner, title, typeof input.description === 'string' ? input.description.trim().slice(0, 300) || null : null, hueFor(title), t, t),
+  ]
+  cards.forEach((card, i) => {
+    statements.push(
+      db
+        .prepare(`INSERT INTO cards (id, owner_sub, deck_id, term, definition, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id(), owner, deckId, card.term, card.definition, i, t + i),
+    )
+  })
+  for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
+  const row = await db.prepare(`${DECK_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(t, owner, deckId).first()
+  return privateJson(c, { deck: mapDeck(row as Record<string, unknown>), added: cards.length }, 201)
+})
+
+/** Exporta o baralho: CSV com `;` (abre no Excel brasileiro e no Anki) ou
+ *  TSV puro no formato que o Anki importa direto (Frente Tab Verso). */
+decks.get('/:id/export', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const deckId = c.req.param('id')
+  const format = c.req.query('format') === 'anki' ? 'anki' : 'csv'
+  const [deck, cards] = await db.batch([
+    db.prepare(`SELECT title FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId),
+    db.prepare(`SELECT term, definition FROM cards WHERE owner_sub = ? AND deck_id = ? ORDER BY position ASC, created_at ASC`).bind(owner, deckId),
+  ])
+  const title = (deck.results[0] as { title?: string } | undefined)?.title
+  if (!title) return c.json({ error: 'Não encontrado.' }, 404)
+  const rows = cards.results as { term: string; definition: string }[]
+  const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const body =
+    format === 'csv'
+      ? `\uFEFFFrente;Verso\n${rows.map((row) => `${quote(row.term)};${quote(row.definition)}`).join('\n')}\n`
+      : `${rows
+          .map(
+            (row) =>
+              `${row.term.replace(/[\t\r\n]+/g, ' ')}\t${row.definition.replace(/[\t\r\n]+/g, ' ')}`,
+          )
+          .join('\n')}\n`
+  return new Response(body, {
+    headers: {
+      'Content-Type': format === 'csv' ? 'text/csv; charset=utf-8' : 'text/tab-separated-values; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${fileSlug(title)}.${format === 'csv' ? 'csv' : 'txt'}"`,
+      'Cache-Control': 'private, no-store',
+    },
+  })
 })
 
 decks.patch('/:id/cards/:cardId', async (c) => {
@@ -219,9 +398,9 @@ decks.post('/:id/sessions', async (c) => {
 
   const ids = [...new Set(results.map((r) => r.cardId))]
   const owned = await db
-    .prepare(`SELECT c.id, p.correct, p.incorrect, p.streak, p.mastery FROM cards c LEFT JOIN card_progress p ON p.card_id = c.id WHERE c.owner_sub = ? AND c.deck_id = ? AND c.id IN (${ids.map(() => '?').join(',')})`)
+    .prepare(`SELECT c.id, p.correct, p.incorrect, p.streak, p.mastery, p.stability, p.difficulty, p.last_seen FROM cards c LEFT JOIN card_progress p ON p.card_id = c.id WHERE c.owner_sub = ? AND c.deck_id = ? AND c.id IN (${ids.map(() => '?').join(',')})`)
     .bind(owner, deckId, ...ids)
-    .all<{ id: string; correct: number | null; incorrect: number | null; streak: number | null; mastery: number | null }>()
+    .all<{ id: string; correct: number | null; incorrect: number | null; streak: number | null; mastery: number | null; stability: number | null; difficulty: number | null; last_seen: number | null }>()
   const byId = new Map(owned.results.map((r) => [r.id, r]))
 
   const t = now()
@@ -238,16 +417,19 @@ decks.post('/:id/sessions', async (c) => {
     const streak = r.correct ? Number(row.streak ?? 0) + 1 : 0
     const previous = Number(row.mastery ?? 0)
     const mastery = r.correct ? Math.min(100, previous + Math.max(10, Math.round((100 - previous) * 0.35))) : Math.max(0, Math.round(previous * 0.5))
-    const interval = r.correct ? Math.min(30, Math.pow(2, streak)) * DAY : 0
+    // Revisão espaçada FSRS: o intervalo sai da curva de esquecimento do
+    // cartão (estabilidade/dificuldade), não de uma contagem de acertos.
+    const state = row.stability === null || row.stability === undefined || Number(row.stability) <= 0 ? null : { stability: Number(row.stability), difficulty: Number(row.difficulty ?? 5) }
+    const fsrs = schedule(state, gradeFor(r.correct), elapsedSince(row.last_seen, t))
     statements.push(
       db
         .prepare(
-          `INSERT INTO card_progress (card_id, owner_sub, deck_id, correct, incorrect, streak, mastery, next_due, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(card_id) DO UPDATE SET correct = excluded.correct, incorrect = excluded.incorrect, streak = excluded.streak, mastery = excluded.mastery, next_due = excluded.next_due, last_seen = excluded.last_seen`,
+          `INSERT INTO card_progress (card_id, owner_sub, deck_id, correct, incorrect, streak, mastery, next_due, last_seen, stability, difficulty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(card_id) DO UPDATE SET correct = excluded.correct, incorrect = excluded.incorrect, streak = excluded.streak, mastery = excluded.mastery, next_due = excluded.next_due, last_seen = excluded.last_seen, stability = excluded.stability, difficulty = excluded.difficulty`,
         )
-        .bind(r.cardId, owner, deckId, correct, incorrect, streak, mastery, t + interval, t),
+        .bind(r.cardId, owner, deckId, correct, incorrect, streak, mastery, t + fsrs.intervalDays * DAY, t, fsrs.state.stability, fsrs.state.difficulty),
     )
-    byId.set(r.cardId, { id: r.cardId, correct, incorrect, streak, mastery })
+    byId.set(r.cardId, { id: r.cardId, correct, incorrect, streak, mastery, stability: fsrs.state.stability, difficulty: fsrs.state.difficulty, last_seen: t })
   }
   const total = results.filter((r) => byId.has(r.cardId)).length
   const sessionId = id()

@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 
 import { privateJson } from '../auth'
 import { id, now } from '../db'
-import type { AppContext } from '../env'
+import type { AppContext, Env } from '../env'
+import { escapeHtml, sendEmail } from '../email'
 import type { FamilyStudent, FamilyWeek, FamilyWeekTrend, HouseholdWeek } from '../../shared/types'
 import { assignmentsFor, weeklyDigest } from './study'
 
@@ -73,6 +74,85 @@ family.post('/unlink', async (c) => {
   return privateJson(c, { ok: true })
 })
 
+/** Digest semanal por e-mail: uma vez a cada 7 dias, quando o responsável
+ *  abre a área. O cadência mora em family_digests (1 linha por conta); só
+ *  grava o envio que deu certo, então uma falha tenta de novo na próxima
+ *  abertura. Nenhuma falha propaga — a página do responsável nunca quebra por
+ *  causa do e-mail. */
+async function maybeWeeklyDigest(env: Env, db: D1Database, familySub: string, to: string | null, viewer: string, origin: string): Promise<void> {
+  if (!env.RESEND_API_KEY?.trim() || !to) return
+  const last = await db.prepare(`SELECT sent_at FROM family_digests WHERE family_sub = ?`).bind(familySub).first<{ sent_at: number }>()
+  const t = now()
+  if (last && t - Number(last.sent_at) < 7 * 86_400_000) return
+
+  const students = await db
+    .prepare(
+      `SELECT l.student_sub AS sub, u.display_name
+         FROM family_links l LEFT JOIN users u ON u.owner_sub = l.student_sub
+        WHERE l.family_sub = ? ORDER BY l.created_at`,
+    )
+    .bind(familySub)
+    .all<{ sub: string; display_name: string | null }>()
+  if (students.results.length === 0) return
+
+  const digests = await Promise.all(students.results.map((student) => weeklyDigest(db, student.sub)))
+  const fmtDay = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const weekLabel = `${fmtDay(t - 7 * 86_400_000)} a ${fmtDay(t)}`
+  const nameOf = (display: string | null) => display?.trim() || 'Aluno'
+
+  const blocks = students.results.map((student, index) => {
+    const stats = digests[index].stats
+    return {
+      title: nameOf(student.display_name),
+      sentence: digests[index].template,
+      chips: `📅 ${stats.days} dia(s) · ⏱ ${stats.minutes} min · 🎯 ${stats.correct}/${stats.total} nos desafios · 🃏 ${stats.mastered} dominados · 📚 ${stats.books} lista(s) de leitura`,
+    }
+  })
+
+  const html = `
+  <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.55;color:#1c1c22;max-width:520px">
+    <p>Olá${viewer ? `, ${escapeHtml(viewer.split(' ')[0])}` : ''}!</p>
+    <p>Este é o <strong>resumo da semana de ${weekLabel}</strong> da família na BrainUp:</p>
+    ${blocks
+      .map(
+        (block) => `
+      <div style="margin:14px 0;padding:14px 16px;border-radius:12px;background:#f6f7fb">
+        <p style="margin:0 0 6px;font-weight:600">${escapeHtml(block.title)}</p>
+        <p style="margin:0;font-size:14px;color:#3d4150">${escapeHtml(block.sentence)}</p>
+        <p style="margin:8px 0 0;font-size:12.5px;color:#6b6b76">${escapeHtml(block.chips)}</p>
+      </div>`,
+      )
+      .join('')}
+    <p style="margin-top:18px">
+      <a href="${origin}/familia" style="display:inline-block;background:#2b6cff;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600">Abrir o boletim</a>
+    </p>
+    <p style="color:#6b6b76;font-size:12.5px">Você recebe este resumo uma vez por semana. Para parar, desconecte o aluno na área da família.</p>
+  </div>`
+  const text = [
+    `Resumo da semana ${weekLabel}:`,
+    ...blocks.map((block) => `\n${block.title}\n${block.sentence}\n${block.chips.replace(/[·📅⏱🎯🃏📚]/g, ' ').replace(/\s+/g, ' ').trim()}`),
+    `\nAbrir o boletim: ${origin}/familia`,
+  ].join('\n')
+
+  const result = await sendEmail(env, {
+    to,
+    subject: `BrainUp — resumo da semana da família (${weekLabel})`,
+    html,
+    text,
+  })
+  if (result.ok) {
+    await db
+      .prepare(
+        `INSERT INTO family_digests (family_sub, sent_at) VALUES (?, ?)
+         ON CONFLICT(family_sub) DO UPDATE SET sent_at = excluded.sent_at`,
+      )
+      .bind(familySub, t)
+      .run()
+  } else {
+    console.error(`digest: não enviado (${result.detail})`)
+  }
+}
+
 /** Semana da casa: a soma de todos os alunos conectados — a união dos dias
  *  (dois filhos no mesmo dia contam um), a soma do resto e a semana de cada. */
 family.get('/household', async (c) => {
@@ -110,6 +190,14 @@ family.get('/household', async (c) => {
       name: student.display_name?.trim() || 'Aluno',
       stats: digests[index].stats,
     })),
+  }
+  // Digest semanal por e-mail: dispara uma vez a cada 7 dias, nesta abertura.
+  // Nunca derruba a página — erro de envio fica nos logs e tenta na próxima.
+  try {
+    const viewer = c.get('user')
+    await maybeWeeklyDigest(c.env, db, familySub, viewer.email ?? null, viewer.name ?? '', c.env.APP_ORIGIN ?? new URL(c.req.url).origin)
+  } catch (error) {
+    console.error('digest: falha inesperada', error)
   }
   return privateJson(c, body)
 })

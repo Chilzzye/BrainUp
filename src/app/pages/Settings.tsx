@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 
 import { Lock, Moon, Plus, Sun } from 'lucide-react'
 
-import { INTERESTS, SCHOOL_YEARS, THEMES, subjectsForYear, type SchoolYear, type TextSize } from '../../shared/types'
+import { INTERESTS, SCHOOL_YEARS, THEMES, subjectsForYear, type ConsentRecord, type SchoolYear, type TextSize } from '../../shared/types'
 import { SCHOOL_OPTIONS } from '../../shared/schools'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, Select, useToast } from '../components/ui'
 import { addAccount, forgetAccount, isNativeApp, listAccounts, switchToAccount, type KnownAccount } from '../lib/accounts'
@@ -42,6 +43,30 @@ export function Settings() {
   const [identification, setIdentification] = useState({ school: '', className: '', number: '' })
   const [newExtra, setNewExtra] = useState('')
   const [switcher, setSwitcher] = useState(false)
+  // Consentimento de responsável (menores): ver, registrar e remover.
+  const [guardianOpen, setGuardianOpen] = useState(false)
+  const [guardianName, setGuardianName] = useState('')
+  const [guardianEmail, setGuardianEmail] = useState('')
+  const [guardianLink, setGuardianLink] = useState<'email' | 'other'>('email')
+  const { data: consent } = useQuery({
+    queryKey: ['consent'],
+    queryFn: () => api<{ guardian: ConsentRecord | null }>('/me/consent'),
+    staleTime: 60_000,
+  })
+  const saveGuardian = useApiMutation(
+    (body: { guardianName: string; guardianEmail: string; guardianLink: 'email' | 'other'; confirm: boolean }) =>
+      api<{ ok: boolean }>('/me/consent', { method: 'PUT', json: body }),
+    ['consent'],
+    {
+      onSuccess: () => {
+        setGuardianOpen(false)
+        toast('Autorização do responsável registrada')
+      },
+    },
+  )
+  const removeGuardian = useApiMutation(() => api<{ ok: boolean }>('/me/consent', { method: 'DELETE' }), ['consent'], {
+    onSuccess: () => toast('Registro do responsável removido'),
+  })
   const [known, setKnown] = useState<KnownAccount[]>([])
   // QR da turma do professor: o link /settings?codigo=XXXXXX já chega preenchido.
   const [search] = useSearchParams()
@@ -663,6 +688,25 @@ export function Settings() {
             </span>
           </Link>
           {isStudent && (
+            <div className="flex items-center gap-3 p-4">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] font-medium">Responsável (menores)</span>
+                <span className="block text-[12.5px] text-muted">
+                  {consent?.guardian
+                    ? `Autorizado por ${consent.guardian.name} · ${consent.guardian.email} em ${new Date(consent.guardian.at).toLocaleDateString('pt-BR')}.`
+                    : 'Menores de idade precisam da autorização de um responsável legal — registre o nome e o contato dele.'}
+                </span>
+              </span>
+              {consent?.guardian ? (
+                <Button variant="secondary" loading={removeGuardian.isPending} onClick={() => removeGuardian.mutate()}>
+                  Remover
+                </Button>
+              ) : (
+                <Button onClick={() => setGuardianOpen(true)}>Registrar</Button>
+              )}
+            </div>
+          )}
+          {isStudent && (
           <div className="flex items-center gap-3 p-4">
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px] font-medium">Restaurar baralhos de exemplo</span>
@@ -720,6 +764,68 @@ export function Settings() {
           </div>
         </div>
       </section>
+
+      <Dialog
+        open={guardianOpen}
+        onClose={() => setGuardianOpen(false)}
+        title="Autorização do responsável"
+        description="Menores de idade precisam da autorização de um responsável legal. Guardamos só o nome, o contato e a data — e você pode remover quando quiser."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setGuardianOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              loading={saveGuardian.isPending}
+              disabled={guardianName.trim().length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guardianEmail.trim())}
+              onClick={() =>
+                saveGuardian.mutate({
+                  guardianName: guardianName.trim(),
+                  guardianEmail: guardianEmail.trim().toLowerCase(),
+                  guardianLink,
+                  confirm: true,
+                })
+              }
+            >
+              Salvar
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] font-medium">Nome do responsável</p>
+        <Input className="mt-1.5" placeholder="Nome completo" value={guardianName} maxLength={80} onChange={(e) => setGuardianName(e.target.value)} />
+        <p className="mt-3.5 text-[13px] font-medium">E-mail do responsável</p>
+        <Input
+          className="mt-1.5"
+          type="email"
+          placeholder="responsavel@email.com"
+          value={guardianEmail}
+          maxLength={160}
+          onChange={(e) => setGuardianEmail(e.target.value)}
+        />
+        <p className="mt-3.5 text-[13px] font-medium">Como o responsável fica sabendo das novidades</p>
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          {([
+            ['email', 'Recebe e-mails aqui'],
+            ['other', 'Prefiro combinar por outro canal'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={guardianLink === id}
+              onClick={() => setGuardianLink(id)}
+              className={cx(
+                'h-9 rounded-control px-3.5 text-[13.5px] font-medium transition-colors',
+                guardianLink === id ? 'bg-accent text-white' : 'border border-line-strong bg-surface text-muted hover:text-fg',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {saveGuardian.isError && <p className="mt-3 text-[12.5px] text-danger">{saveGuardian.error.message}</p>}
+      </Dialog>
 
       <Dialog
         open={switcher}

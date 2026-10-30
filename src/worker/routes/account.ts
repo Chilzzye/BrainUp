@@ -329,10 +329,55 @@ account.put('/me/calm', async (c) => {
 
 // Finishes the welcome chat: saves the answers, creates the base decks for the
 // student's school year and lets them in.
+/** Consentimento de responsável (menores, LGPD): nome, contato e como o
+ *  responsável fica sabendo. Guardado com data porque é prova registral (e o
+ *  backup /account/export leva junto — é dado do titular). */
+account.get('/me/consent', async (c) => {
+  const row = await c
+    .get('db')
+    .prepare('SELECT guardian_name, guardian_email, guardian_link, consent_at FROM profile WHERE owner_sub = ?')
+    .bind(c.get('user').sub)
+    .first<{ guardian_name: string | null; guardian_email: string | null; guardian_link: string | null; consent_at: number | null }>()
+  return privateJson(c, {
+    guardian: row?.consent_at
+      ? { name: row.guardian_name ?? '', email: row.guardian_email ?? '', link: row.guardian_link ?? 'other', at: row.consent_at }
+      : null,
+  })
+})
+
+account.put('/me/consent', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const body = await c.req.json<{ guardianName?: unknown; guardianEmail?: unknown; guardianLink?: unknown; confirm?: unknown }>()
+  const name = typeof body.guardianName === 'string' ? body.guardianName.trim().replace(/\s+/g, ' ').slice(0, 80) : ''
+  const email = typeof body.guardianEmail === 'string' ? body.guardianEmail.trim().toLowerCase().slice(0, 160) : ''
+  const link = body.guardianLink === 'email' ? 'email' : body.guardianLink === 'other' ? 'other' : ''
+  if (name.length < 2) return c.json({ error: 'bad_request', message: 'Informe o nome do responsável legal.' }, 400)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return c.json({ error: 'bad_request', message: 'Informe um e-mail válido do responsável.' }, 400)
+  if (!link) return c.json({ error: 'bad_request', message: 'Diga como o responsável fica sabendo dos dados.' }, 400)
+  if (body.confirm !== true) return c.json({ error: 'bad_request', message: 'É preciso confirmar a autorização do responsável.' }, 400)
+  await db
+    .prepare(
+      `UPDATE profile SET guardian_name = ?, guardian_email = ?, guardian_link = ?, consent_at = ?, updated_at = ? WHERE owner_sub = ?`,
+    )
+    .bind(name, email, link, now(), now(), owner)
+    .run()
+  return privateJson(c, { ok: true, guardian: { name, email, link, at: now() } })
+})
+
+account.delete('/me/consent', async (c) => {
+  await c
+    .get('db')
+    .prepare('UPDATE profile SET guardian_name = NULL, guardian_email = NULL, guardian_link = NULL, consent_at = NULL, updated_at = ? WHERE owner_sub = ?')
+    .bind(now(), c.get('user').sub)
+    .run()
+  return privateJson(c, { ok: true })
+})
+
 account.post('/me/onboarding', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<{ interests?: unknown; schoolYear?: unknown; schoolLevel?: unknown; school?: unknown; difficulties?: unknown; role?: unknown; registry?: unknown }>()
+  const input = await c.req.json<{ interests?: unknown; schoolYear?: unknown; schoolLevel?: unknown; school?: unknown; difficulties?: unknown; role?: unknown; registry?: unknown; guardian?: unknown }>()
 
   // Conta de responsável: sem baralhos nem onboarding de aluno — cai na área
   // /família e conecta os filhos pelo código que cada aluno gera.
@@ -435,6 +480,21 @@ account.post('/me/onboarding', async (c) => {
     )
     .bind(owner, now(), 250, level, year, now())
     .run()
+  // Consentimento de responsável: gravado quando o onboarding veio com ele
+  // (menores de idade). Silencioso de propósito — nunca derruba a criação da
+  // conta por um campo a mais; o PUT /me/consent corrige depois.
+  const guardian = input.guardian as { name?: unknown; email?: unknown; link?: unknown } | undefined
+  if (guardian && typeof guardian === 'object') {
+    const gName = typeof guardian.name === 'string' ? guardian.name.trim().replace(/\s+/g, ' ').slice(0, 80) : ''
+    const gEmail = typeof guardian.email === 'string' ? guardian.email.trim().toLowerCase().slice(0, 160) : ''
+    const gLink = guardian.link === 'email' ? 'email' : guardian.link === 'other' ? 'other' : 'other'
+    if (gName.length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gEmail)) {
+      await db
+        .prepare('UPDATE profile SET guardian_name = ?, guardian_email = ?, guardian_link = ?, consent_at = ?, updated_at = ? WHERE owner_sub = ?')
+        .bind(gName, gEmail, gLink, now(), now(), owner)
+        .run()
+    }
+  }
   // The student's school, when they told us in the welcome chat (the
   // identification card): keeps class and number already saved, if any.
   if (school) {

@@ -1,5 +1,5 @@
-import { BookOpen, Plus, Sparkles } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { BookOpen, Plus, Sparkles, Upload } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 
@@ -68,6 +68,7 @@ export function Library() {
   const { data: me } = useMe()
   const { data, isLoading } = useDecks()
   const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
   const { tab, setTab } = usePageTab(TABS)
   const decks = data?.items ?? []
   const selected = me?.interests ?? []
@@ -106,10 +107,16 @@ export function Library() {
           <h1 className="text-[26px] font-bold tracking-[-0.02em]">Cartões</h1>
           <p className="mt-1 text-[14.5px] text-muted">Seus baralhos, agrupados por tema.</p>
         </div>
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          <Plus />
-          Novo baralho
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => setImporting(true)}>
+            <Upload />
+            Importar
+          </Button>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <Plus />
+            Novo baralho
+          </Button>
+        </div>
       </div>
 
       <section className="mt-8 rounded-card bg-surface p-4 shadow-card">
@@ -227,6 +234,7 @@ export function Library() {
       {data && decks.length === 0 && <EmptyState icon={<BookOpen />} title="Sua biblioteca está vazia" description="Crie um baralho e adicione alguns cartões para começar." />}
 
       <NewDeckDialog open={creating} onClose={() => setCreating(false)} />
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
     </div>
   )
 }
@@ -369,6 +377,97 @@ export function NewDeckDialog({ open, onClose }: { open: boolean; onClose: () =>
         )}
         {create.error && <p className="text-[13px] text-danger">{create.error.message}</p>}
       </form>
+    </Dialog>
+  )
+}
+
+/** Importar arquivo: CSV do Excel (Frente;Verso), TSV do Anki ou texto com
+ *  uma linha por cartão. O servidor lê o formato e cria o baralho novo. */
+function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const [title, setTitle] = useState('')
+  const [text, setText] = useState('')
+  const [fileName, setFileName] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const create = useApiMutation(
+    () => api<{ deck: Deck; added: number }>('/decks/import', { method: 'POST', json: { title: title.trim() || undefined, text } }),
+    ['decks', 'me'],
+    {
+      onSuccess: (result) => {
+        toast(`${result.added} cartões importados`)
+        onClose()
+        setText('')
+        setTitle('')
+        setFileName('')
+        navigate(`/decks/${result.deck.id}`)
+      },
+    },
+  )
+
+  async function pickFile(file: File | undefined) {
+    if (!file) return
+    if (file.size > 2 * 1024 * 1024) {
+      toast('Arquivo muito grande — máximo 2 MB.')
+      return
+    }
+    setText(await file.text())
+    setFileName(file.name)
+    if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 80))
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Importar baralho"
+      width={600}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancelar</Button>
+          <Button variant="primary" loading={create.isPending} disabled={!text.trim()} onClick={() => create.mutate(undefined)}>
+            Importar
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4">
+        <Field label="Título do baralho">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Em branco = nome do arquivo" />
+        </Field>
+        <Field
+          label="Arquivo"
+          hint="CSV do Excel (Frente;Verso), arquivo exportado do Anki, ou texto com uma linha por cartão no formato “termo - definição”."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".csv,.tsv,.txt,text/csv,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                void pickFile(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+            <Button type="button" onClick={() => fileInput.current?.click()}>
+              <Upload />
+              Escolher arquivo
+            </Button>
+            {fileName && <span className="min-w-0 truncate text-[12.5px] text-muted">{fileName}</span>}
+          </div>
+        </Field>
+        <Field label="Ou cole o conteúdo aqui">
+          <FieldTextarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="min-h-[160px]"
+            placeholder={'Frente;Verso\nMitocôndria;Organela que produz ATP'}
+          />
+        </Field>
+        {create.error && <p className="text-[13px] text-danger">{create.error.message}</p>}
+      </div>
     </Dialog>
   )
 }

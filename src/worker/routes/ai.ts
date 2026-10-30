@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 
-import { SCHOOL_YEARS } from '../../shared/types'
+import { SCHOOL_YEARS, SUBJECTS } from '../../shared/types'
 import { privateJson } from '../auth'
 import { AI_NOT_CONFIGURED, callModel, callProvider, groqKeyOf, hasAi, providerInfo, RETRYABLE, type ProviderResult } from '../aiClient'
 import { id, now } from '../db'
+import { topicsFor } from '../curriculum'
 import type { AppContext } from '../env'
 import { profileLines } from '../profile'
 
@@ -117,12 +118,34 @@ ai.get('/providers', async (c) => {
   return privateJson(c, { providers: [primary, groq], failover: groqKeyOf(env) ? 'primary → groq' : 'sem secundária', groqModels })
 })
 
+/** Contexto do tutor de dúvidas: a matéria escolhida na Trilha, o conteúdo
+ *  escolhido e os tópicos do ano letivo do aluno — é o que mantém a resposta
+ *  no nível da escola e no foco pedido. Sem matéria, não acrescenta nada (o
+ *  assistente do painel segue sem restrição de assunto). */
+async function tutorContext(db: D1Database, owner: string, subject: string | null, topic: string | null): Promise<string> {
+  if (!subject) return ''
+  const profile = await db.prepare(`SELECT schoolYear FROM profile WHERE owner_sub = ?`).bind(owner).first<{ schoolYear: string | null }>()
+  const topics = profile?.schoolYear ? topicsFor(profile.schoolYear, subject) : []
+  return [
+    `Tutor de dúvidas — o aluno está com o foco na matéria "${subject}"${topic ? ` e no conteúdo "${topic}"` : ''}.`,
+    topics.length ? `Conteúdos do ano letivo desta matéria: ${topics.join('; ')}.` : '',
+    'Responda em português do Brasil, curto (no máximo 120 palavras), claro para a idade, com um exemplo prático quando ajudar. '
+      + 'Se a pergunta fugir da matéria escolhida, diga em uma frase e traga de volta ao foco. Se for sobre a vida pessoal, segurança ou algo fora da escola, recuse com gentileza e oriente falar com um adulto de confiança.',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 ai.post('/chat', async (c) => {
   const key = c.env.AI_API_KEY ?? c.env.BRAINUP
   if (!hasAi(c.env)) {
     return c.json({ error: 'ai_not_configured', message: AI_NOT_CONFIGURED }, 503)
   }
-  const input = await c.req.json<{ messages?: unknown }>()
+  const input = await c.req.json<{ messages?: unknown; subject?: unknown; topic?: unknown }>()
+  // Tutor de dúvidas: matéria/conteúdo escolhidos na Trilha dão o foco da
+  // resposta. A matéria é validada na lista do app; o conteúdo, cortado.
+  const subject = typeof input.subject === 'string' && (SUBJECTS as readonly string[]).includes(input.subject) ? input.subject : null
+  const topic = typeof input.topic === 'string' ? input.topic.trim().replace(/\s+/g, ' ').slice(0, 60) || null : null
   const history = Array.isArray(input.messages)
     ? (input.messages as ChatMessage[])
         .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
@@ -131,7 +154,7 @@ ai.post('/chat', async (c) => {
     : []
   if (history.length === 0 || history[history.length - 1]?.role !== 'user') return c.json({ error: 'bad_request', message: 'Envie uma mensagem.' }, 400)
 
-  const system = await assistantSystem(c.get('db'), c.get('user').sub)
+  const system = [await assistantSystem(c.get('db'), c.get('user').sub), await tutorContext(c.get('db'), c.get('user').sub, subject, topic)].filter(Boolean).join('\n\n')
   const result = await callModel(c.env, key, { temperature: 0.6, max_tokens: 500, messages: [{ role: 'system', content: system }, ...history] })
   if (!result.ok) return c.json({ error: 'ai_failed', message: providerMessage(result) }, 502)
   const reply = result.data?.choices?.[0]?.message?.content?.trim()

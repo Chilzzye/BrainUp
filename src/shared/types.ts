@@ -280,6 +280,34 @@ export interface MonthlyReport {
   totals: MonthlyReportTotals
 }
 
+/** Uma turma no agregado da escola: só números, nunca nome de aluno. */
+export interface SchoolClassStat {
+  id: string
+  name: string
+  students: number
+  /** Alunos com alguma atividade nos últimos 7 dias. */
+  activeWeek: number
+  assignments: number
+  assignmentsDone: number
+}
+
+/** Relatório agregado da escola para a coordenação: todas as turmas com o
+ *  mesmo nome de escola, numa página só, do jeito que a reunião pergunta. */
+export interface SchoolReport {
+  school: string
+  items: SchoolClassStat[]
+  totals: {
+    classes: number
+    students: number
+    activeWeek: number
+    assignments: number
+    assignmentsDone: number
+    /** Domínio médio dos cartões (0–100). */
+    mastery: number
+  }
+  generatedAt: number
+}
+
 /** Detalhe de um aluno: progresso + perfil de estudo — nunca o perfil inteiro
  *  (sem e-mail, matrícula, chat, pontos ou configurações do aluno). */
 export interface ClassStudentDetail {
@@ -561,6 +589,22 @@ export interface HouseholdWeek {
   stats: FamilyWeek | null
   /** A semana de cada aluno, para mostrar quem contribuiu com o quê. */
   kids: { sub: string; name: string; stats: FamilyWeek }[]
+}
+
+/** Consentimento de responsável gravado na conta de um menor (LGPD). */
+export interface ConsentRecord {
+  name: string
+  email: string
+  link: 'email' | 'other'
+  at: number
+}
+
+/** O que o onboarding de menor envia ao concluir. */
+export interface ConsentInput {
+  guardianName: string
+  guardianEmail: string
+  guardianLink: 'email' | 'other'
+  confirm: boolean
 }
 
 /** Aluno conectado a uma conta de responsável (área /família), pelo código

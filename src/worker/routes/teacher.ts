@@ -593,6 +593,93 @@ teacher.get('/report', async (c) => {
 
 // --- Tarefas: o professor atribui uma atividade a uma turma (com prazo). ---
 
+/** Relatório agregado da escola para a coordenação: só NÚMEROS (nunca nome
+ *  de aluno) de todas as turmas com o mesmo nome de escola — turmas, alunos,
+ *  quem estudou nos últimos 7 dias, tarefas criadas/concluídas e domínio
+ *  médio de cartões. É o que a reunião da coordenação pergunta. */
+teacher.get('/school', async (c) => {
+  const db = c.get('db')
+  const school = (c.req.query('school') ?? '').trim().slice(0, 120)
+  if (!school) return c.json({ error: 'bad_request', message: 'Escolha uma escola.' }, 400)
+
+  const classes = await db
+    .prepare(`SELECT id, class_name FROM classes WHERE school_name = ? ORDER BY class_name`)
+    .bind(school)
+    .all<{ id: string; class_name: string }>()
+  if (classes.results.length === 0) return c.json({ error: 'not_found', message: 'Nenhuma turma cadastrada com esta escola.' }, 404)
+
+  const classIds = classes.results.map((row) => row.id)
+  const cph = placeholders(classIds.length)
+  const since = now() - 7 * 86_400_000
+  const [membersRes, tasksRes, doneRes] = await db.batch([
+    db.prepare(`SELECT class_id, owner_sub FROM class_members WHERE class_id IN (${cph})`).bind(...classIds),
+    db.prepare(`SELECT id, class_id FROM assignments WHERE class_id IN (${cph})`).bind(...classIds),
+    db
+      .prepare(
+        `SELECT a.class_id AS class_id, d.owner_sub AS owner_sub, d.assignment_id AS assignment_id
+           FROM assignment_done d JOIN assignments a ON a.id = d.assignment_id
+          WHERE a.class_id IN (${cph})`,
+      )
+      .bind(...classIds),
+  ])
+
+  const subsByClass = new Map<string, Set<string>>()
+  for (const row of classes.results) subsByClass.set(row.id, new Set())
+  for (const row of membersRes.results as { class_id: string; owner_sub: string }[]) {
+    subsByClass.get(row.class_id)?.add(row.owner_sub)
+  }
+  const subs = [...new Set([...subsByClass.values()].flatMap((set) => [...set]))]
+
+  // Atividade da semana + domínio: uma consulta por métrica, só quando tem aluno.
+  const active = new Set<string>()
+  let mastery = 0
+  if (subs.length > 0) {
+    const sph = placeholders(subs.length)
+    const [activeRes, masteryRes] = await db.batch([
+      db
+        .prepare(
+          `SELECT owner_sub FROM (
+             SELECT owner_sub, created_at AS t FROM sessions WHERE owner_sub IN (${sph}) AND created_at >= ?
+             UNION ALL SELECT owner_sub, created_at FROM activity_scores WHERE owner_sub IN (${sph}) AND created_at >= ?
+             UNION ALL SELECT owner_sub, created_at FROM play_logs WHERE owner_sub IN (${sph}) AND created_at >= ?
+             UNION ALL SELECT owner_sub, created_at FROM mock_scores WHERE owner_sub IN (${sph}) AND created_at >= ?
+             UNION ALL SELECT owner_sub, created_at FROM essays WHERE owner_sub IN (${sph}) AND created_at >= ?
+           ) GROUP BY owner_sub`,
+        )
+        .bind(...subs, since, ...subs, since, ...subs, since, ...subs, since, ...subs, since),
+      db.prepare(`SELECT COALESCE(AVG(mastery), 0) AS m FROM card_progress WHERE owner_sub IN (${sph})`).bind(...subs),
+    ])
+    for (const row of activeRes.results as { owner_sub: string }[]) active.add(row.owner_sub)
+    mastery = Math.round(Number((masteryRes.results[0] as { m: number } | undefined)?.m ?? 0))
+  }
+
+  const assignments = tasksRes.results as { id: string; class_id: string }[]
+  const doneRows = doneRes.results as { class_id: string; owner_sub: string; assignment_id: string }[]
+  const items = classes.results.map((row) => {
+    const classSubs = subsByClass.get(row.id) ?? new Set<string>()
+    const classAssignments = assignments.filter((a) => a.class_id === row.id)
+    const doneIds = new Set(doneRows.filter((d) => d.class_id === row.id).map((d) => `${d.assignment_id}:${d.owner_sub}`))
+    return {
+      id: row.id,
+      name: row.class_name,
+      students: classSubs.size,
+      activeWeek: [...classSubs].filter((sub) => active.has(sub)).length,
+      assignments: classAssignments.length,
+      // Concluídas no máximo uma por aluno por tarefa.
+      assignmentsDone: doneIds.size,
+    }
+  })
+  const totals = {
+    classes: items.length,
+    students: subs.length,
+    activeWeek: active.size,
+    assignments: assignments.length,
+    assignmentsDone: new Set(doneRows.map((d) => `${d.assignment_id}:${d.owner_sub}`)).size,
+    mastery,
+  }
+  return privateJson(c, { school, items, totals, generatedAt: now() })
+})
+
 teacher.get('/assignments', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub

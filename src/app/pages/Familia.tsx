@@ -368,6 +368,9 @@ function StudentFamilyPage() {
           </p>
         )}
         {generate.error && <p className="mt-2 text-[13px] text-danger">{generate.error.message}</p>}
+        <p className="mt-3 border-t border-line pt-3 text-[12px] text-faint">
+          Este resumo também vai para o seu e-mail automaticamente, uma vez por semana.
+        </p>
       </Card>
 
       <WeekTiles stats={stats} />

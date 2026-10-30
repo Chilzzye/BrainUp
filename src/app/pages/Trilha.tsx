@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { Button, Spinner } from '../components/ui'
+import { Tutor } from '../components/Tutor'
 import { api, ApiError } from '../lib/api'
 import { cx } from '../lib/cx'
 import type { StudyProgress, TopicProgress } from '../../shared/types'
@@ -161,6 +162,13 @@ export function Trilha() {
           </Button>
         </div>
       </div>
+
+      {/* Tutor de dúvidas com o foco que o aluno escolheu acima. */}
+      {subject && (
+        <div className="mt-4">
+          <Tutor subject={subject} topic={topic || undefined} />
+        </div>
+      )}
 
       <div className="mt-4 flex flex-col gap-3">
         {subjects.map((subject) => {

@@ -966,6 +966,69 @@ na produção** (SHA-256 conferido) e **instalado** na máquina às 21:24, com o
 app aberto. Pendente do usuário: refazer o login pelo Google na versão nova e
 decidir se commitamos.
 
+## Sessão de 30/10 (parte 2): rodada de produto/crescimento
+
+35. **PWA instalável** (`public/sw.js` novo, `src/main.tsx`, `index.html`):
+    service worker com stale-while-revalidate do **shell só** (`/`, manifest,
+    logo, favicon — **nunca `/api/`**: sessão e progresso não entram em cache
+    de navegador), registro apenas no build `PROD` (em dev atrapalharia o hot
+    reload, e a falha de registro é engolida) e meta tags de instalação
+    (`apple-mobile-web-app-*` + `theme-color`). O `manifest.webmanifest` já
+    existia.
+36. **Tutor de dúvidas** (`src/app/components/Tutor.tsx` novo, `Trilha.tsx`,
+    `ai.ts`, `lib/api.ts`): card de chat na Trilha com o foco escolhido ali
+    (matéria + conteúdo, lido da URL). No Worker, `tutorContext()` soma ao
+    system prompt a matéria, o conteúdo e a lista de conteúdos do ano
+    (`curriculum.ts`) — é o mesmo `POST /ai/chat`, sem rota nova.
+37. **Revisão espaçada FSRS** (`src/shared/fsrs.ts` novo, `db.ts`, `decks.ts`,
+    `Deck.tsx`): curva completa (19 parâmetros `W`, R₀/D₀ pelas fórmulas
+    iniciais, power-law de retenção, alvo de 90%). Duas colunas novas em
+    `card_progress` (`stability`, `difficulty` — linhas antigas ficam NULL e
+    ganham estado na primeira revisão da migração). A sessão de estudo grava o
+    estado e o `next_due` sai do intervalo FSRS, não da contagem de acertos;
+    `Deck.tsx` mostra a próxima revisão (vencida/hoje/em X dias).
+38. **Importar/exportar baralhos CSV/Anki** (`decks.ts`, `Library.tsx`,
+    `Deck.tsx`): `parseCardTable` aceita BOM, separador `;` (Excel pt-BR),
+    tab (Anki/TSV), `,` e o formato do app (`termo - definição`), com aspas
+    RFC 4180 e definição multilinha. Rotas: `POST /api/decks/import` (baralho
+    novo), `POST /api/decks/:id/import` (num baralho existente) e
+    `GET /api/decks/:id/export?format=csv|anki` — CSV com BOM nos **bytes**
+    (é o que faz o Excel abrir direto; o `response.text()` do navegador remove
+    o BOM na leitura) e TSV sem cabeçalho no formato que o Anki importa. UI:
+    importar por arquivo na Biblioteca, exportar no menu do baralho.
+39. **Digest semanal por e-mail da família** (`src/worker/email.ts` novo,
+    `db.ts` → tabela `family_digests`, `family.ts`, `FamilySummary.tsx`):
+    Resend com os segredos já na produção; dispara **uma vez a cada 7 dias**
+    na abertura de `GET /study/weekly`, sem nunca derrubar a página (erro de
+    envio fica nos logs e tenta na próxima abertura). Aviso na área da
+    família para o recurso ser descoberto.
+40. **Relatório agregado por escola** (`teacher.ts`, `Teacher.tsx`,
+    `types.ts`): mês escolhido → uma linha por aluno da escola do professor
+    (dias, minutos, acertos, leituras, melhor simulado, tarefas), na mesma
+    régua do relatório mensal, com download `escola-*.csv` para a coordenação.
+41. **Consentimento de responsável — LGPD** (`account.ts`, `db.ts`,
+    `Onboarding.tsx`, `Settings.tsx`, `types.ts`): 4 `ALTER`s em `profile`
+    (`guardian_name/guardian_email/guardian_link/consent_at`). No onboarding
+    de aluno, quem informa ano escolar **exceto 3ª série do EM** passa por um
+    passo “Responsável legal” (nome, e-mail e como fica sabendo) **antes** de
+    a conta ser criada; o servidor aceita no próprio `POST /me/onboarding` e
+    também expõe `GET/PUT/DELETE /me/consent` para quem já passou por aqui. Em
+    Configurações → Dados, cartão “Responsável (menores)” com Registrar e
+    Remover (o dado entra no backup `/account/export` — é dado do titular).
+    Validação no servidor: nome ≥ 2, e-mail por regex e `confirm: true`
+    obrigatórios; a gravação no onboarding é silenciosamente best-effort (nunca
+    derruba a criação da conta por um campo a mais).
+
+**Testes desta rodada**: `bun run typecheck` e `bun run build` → exit 0;
+`tmp-consent-test.mjs` (Miniflare, **16/16**): onboarding do menor gravando o
+guardian com e-mail normalizado, `PUT` rejeitando e-mail inválido e `confirm`
+diferente de `true`, `PUT` válido refletindo na leitura, `DELETE` limpando →
+`null`; baralho criado por CSV (2 cartões), export CSV com **BOM nos bytes** +
+cabeçalho e aspas conferidos byte a byte, export Anki em TSV, import TSV
+acrescentando 1 cartão, arquivo sem cartões → 400, round-trip CSV ida e volta;
+sessão de estudo gravando FSRS (`S=3,17d D=5,28 → vence em 3d`) e a segunda
+revisão mantendo (não encolhendo) a estabilidade.
+
 ## Pendente (importante)
 
 - **Commits e deploys (estado em 30/10 00:50 UTC)**: árvore de trabalho
@@ -993,10 +1056,12 @@ decidir se commitamos.
   em Sites → Secrets do ambiente production.
 
 - **Ideias aprovadas e ainda não feitas**: resumo combinado de todos os filhos
-  no responsável; print do boletim virar **PWA**; notificação/lembrete
-  (pesquisa feita — Knock; falta conta/credenciais). *Feitos em 29/10:
-  caderno de erros, chips de conteúdo por matéria, prova cronometrada,
-  histórico de semanas, print do boletim **e baralho da turma**.*
+  no responsável; notificação/lembrete (pesquisa feita — Knock; falta
+  conta/credenciais). *Feitos em 29/10: caderno de erros, chips de conteúdo
+  por matéria, prova cronometrada, histórico de semanas, print do boletim
+  **e baralho da turma**. Feitos em 30/10 (parte 2): **PWA instalável**,
+  tutor de dúvidas com foco, **FSRS**, importar/exportar CSV+Anki, digest
+  semanal da família, relatório por escola e **consentimento de responsável**.*
 - **Arquivos modificados sem commit**: **nenhum** — `git status` vazio desde
   30/10. Os 11 do turno anterior (chips + cronômetro, histórico, alinhamento,
   correção do D1 e baralho da turma) e os 12 da rodada seguinte (Ajuda por

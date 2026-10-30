@@ -1,4 +1,4 @@
-import { ArrowLeft, Brain, Check, Image as ImageIcon, Layers, MoreHorizontal, Pencil, Plus, Shuffle, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Brain, Check, Download, Image as ImageIcon, Layers, MoreHorizontal, Pencil, Plus, Shuffle, Trash2, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -15,6 +15,16 @@ const modes = [
   { key: 'learn', label: 'Aprender', detail: 'Múltipla escolha, focada nos cartões mais fracos', icon: Brain },
   { key: 'match', label: 'Associar', detail: 'Associe termos e definições contra o relógio', icon: Shuffle },
 ] as const
+
+/** Próxima revisão vinda do agendador FSRS: vencido, hoje ou em X dias. */
+function dueLabel(nextDue: number | null): string {
+  if (nextDue === null) return 'novo'
+  const days = Math.ceil((nextDue - Date.now()) / 86_400_000)
+  if (days <= 0) return 'vencido'
+  if (days === 1) return 'amanhã'
+  if (days < 30) return `em ${days}d`
+  return `em ${Math.round(days / 30)}m`
+}
 
 export function Deck() {
   const { id } = useParams()
@@ -33,6 +43,10 @@ export function Deck() {
   const removeImage = useApiMutation((cardId: string) => api(`/decks/${id}/cards/${cardId}/image`, { method: 'DELETE' }), ['deck'])
   const fileInput = useRef<HTMLInputElement>(null)
   const [imageTarget, setImageTarget] = useState<string | null>(null)
+  // Exportar volta o arquivo pelo Content-Disposition — é o download do mesmo.
+  const exportDeck = (format: 'csv' | 'anki') => {
+    window.location.href = `/api/decks/${id}/export?format=${format}`
+  }
 
   if (isLoading) {
     return (
@@ -100,6 +114,8 @@ export function Deck() {
             }
             items={[
               { label: 'Editar baralho', icon: <Pencil />, onSelect: () => setEditing(true) },
+              { label: 'Exportar CSV (Excel)', icon: <Download />, onSelect: () => exportDeck('csv') },
+              { label: 'Exportar para Anki', icon: <Download />, onSelect: () => exportDeck('anki') },
               { label: 'Excluir baralho', icon: <Trash2 />, danger: true, onSelect: () => setDeleting(true) },
             ]}
           />
@@ -173,6 +189,9 @@ export function Deck() {
                   <Trash2 className="size-4" />
                 </button>
               </div>
+              <span className="w-[72px] text-right text-[12px] text-faint" title="Próxima revisão (curva FSRS)">
+                {dueLabel(card.progress.nextDue)}
+              </span>
               <span className="w-[88px] text-right"><MasteryPill value={card.progress.mastery} /></span>
             </div>
           </li>

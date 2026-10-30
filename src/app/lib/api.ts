@@ -153,11 +153,16 @@ export const useTopicSet = (topic: string) =>
     retry: 1,
   })
 
-/** One round-trip to the dashboard assistant (BrainUp study chat). */
-export function sendChat(history: ChatMsg[]) {
+/** One round-trip to the dashboard assistant (BrainUp study chat).
+ *  `focus` dá o contexto do tutor de dúvidas — matéria/conteúdo da Trilha. */
+export function sendChat(history: ChatMsg[], focus?: { subject?: string; topic?: string }) {
   return api<{ reply: string }>('/ai/chat', {
     method: 'POST',
-    json: { messages: history.map((m) => ({ role: m.from === 'user' ? 'user' : 'assistant', content: m.text })) },
+    json: {
+      messages: history.map((m) => ({ role: m.from === 'user' ? 'user' : 'assistant', content: m.text })),
+      ...(focus?.subject ? { subject: focus.subject } : {}),
+      ...(focus?.topic ? { topic: focus.topic } : {}),
+    },
   })
 }
 

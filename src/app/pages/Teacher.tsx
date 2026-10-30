@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 
-import { SCHOOL_YEARS, type ClassDeck, type ClassStudentSummary, type MonthlyReport, type SchoolYear, type TeacherClass } from '../../shared/types'
+import { SCHOOL_YEARS, type ClassDeck, type ClassStudentSummary, type MonthlyReport, type SchoolReport, type SchoolYear, type TeacherClass } from '../../shared/types'
 import { SCHOOL_OPTIONS } from '../../shared/schools'
 import { Button, ConfirmDialog, Dialog, Field, Select, Spinner, Textarea, useToast } from '../components/ui'
 import { Logo } from '../components/Shell'
@@ -323,6 +323,20 @@ function exportMonthlyCsv(report: MonthlyReport) {
   URL.revokeObjectURL(url)
 }
 
+/** O agregado da escola em CSV (mesma régua do relatório mensal). */
+function exportSchoolCsv(report: SchoolReport) {
+  const header = ['Turma', 'Alunos', 'Ativos em 7 dias', 'Tarefas', 'Concluídas']
+  const rows = report.items.map((entry) => [entry.name, String(entry.students), String(entry.activeWeek), String(entry.assignments), String(entry.assignmentsDone)])
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(';')).join('\r\n')
+  const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `escola-${report.school.replace(/[^\w\s-]/g, '').replace(/\s+/g, '-').toLowerCase() || 'relatorio'}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 /** Alertas da turma, export CSV e painel de tarefas da turma. */
 function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
   const toast = useToast()
@@ -335,6 +349,17 @@ function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
   // Relatório mensal para a coordenação: mês escolhido + download de CSV.
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [reporting, setReporting] = useState(false)
+  // Relatório da escola: agregado da coordenação (só números), por escola.
+  const [schoolPick, setSchoolPick] = useState('')
+  const schoolReport = useQuery({
+    queryKey: ['teacherSchool', schoolPick],
+    queryFn: () => api<SchoolReport>(`/teacher/school?school=${encodeURIComponent(schoolPick)}`),
+    enabled: Boolean(schoolPick),
+    staleTime: 30_000,
+    retry: false,
+  })
+  // Escolas das minhas turmas — é por aqui que a coordenação escolhe o recorte.
+  const schools = [...new Set((classes?.items ?? []).map((entry) => entry.school.trim()).filter(Boolean))].sort()
 
   async function downloadMonthlyReport() {
     setReporting(true)
@@ -439,6 +464,49 @@ function TeacherExtras({ items }: { items: ClassStudentSummary[] }) {
               {reporting ? 'Gerando…' : 'Baixar relatório do mês'}
             </Button>
           </div>
+        </div>
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="text-[13px] font-medium">Relatório da escola para a coordenação</p>
+          <p className="mt-0.5 text-[12.5px] text-muted">
+            Todas as turmas da mesma escola numa página só — só números, sem nomes de alunos: atividade da semana, tarefas e domínio.
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <Field label="Escola">
+              <Select value={schoolPick} onChange={(e) => setSchoolPick(e.target.value)} disabled={schools.length === 0}>
+                <option value="">{schools.length > 0 ? 'Escolha a escola' : 'Cadastre uma turma com escola'}</option>
+                {schools.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Button variant="secondary" disabled={!schoolReport.data || schoolReport.data.items.length === 0} onClick={() => schoolReport.data && exportSchoolCsv(schoolReport.data)}>
+              Baixar CSV da escola
+            </Button>
+          </div>
+          {schoolReport.error && <p className="mt-2 text-[13px] text-danger">{schoolReport.error.message}</p>}
+          {schoolReport.data && schoolReport.data.items.length > 0 && (
+            <div className="mt-3">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 rounded-tile bg-surface-2 px-3 py-2 text-[12.5px] text-muted">
+                <span><strong>{schoolReport.data.totals.classes}</strong> turmas</span>
+                <span><strong>{schoolReport.data.totals.students}</strong> alunos</span>
+                <span><strong>{schoolReport.data.totals.activeWeek}</strong> ativos em 7 dias</span>
+                <span><strong>{schoolReport.data.totals.assignmentsDone}/{schoolReport.data.totals.assignments}</strong> tarefas concluídas</span>
+                <span><strong>{schoolReport.data.totals.mastery}%</strong> domínio médio</span>
+              </div>
+              <ul className="mt-2 grid gap-1.5">
+                {schoolReport.data.items.map((entry) => (
+                  <li key={entry.id} className="flex flex-wrap items-center justify-between gap-x-3 rounded-tile bg-surface-2 px-3 py-2 text-[13px]">
+                    <span className="font-medium">{entry.name}</span>
+                    <span className="text-[12.5px] text-muted">
+                      {entry.students} aluno(s) · {entry.activeWeek} ativo(s) em 7 dias · {entry.assignmentsDone}/{entry.assignments} tarefas
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
 
