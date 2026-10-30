@@ -959,12 +959,10 @@ commit e sem publicação**.
      restart do Vite ao salvar o `.dev.vars` (requisição em voo durante o
      reload); depois disso, zero erros.
 
-**Situação**: `app/` **versionado**, o **código desta rodada não está em
-commit** (`app/main.cjs`, `app/package.json` e `HANDOFF.md` modificados), o
-site **não foi publicado** (nenhum `src/` mudou) e o **instalador novo já está
-na produção** (SHA-256 conferido) e **instalado** na máquina às 21:24, com o
-app aberto. Pendente do usuário: refazer o login pelo Google na versão nova e
-decidir se commitamos.
+**Situação**: `app/` **versionado** e o site **publicado** — esta parte
+fechou depois com `ee153d9` (contas no app) e `80ac137` (aviso do SmartScreen);
+o instalador está na produção (SHA-256 conferido) e o rodapé
+“Commits e deploys” abaixo é o estado corrente.
 
 ## Sessão de 30/10 (parte 2): rodada de produto/crescimento
 
@@ -1031,15 +1029,21 @@ revisão mantendo (não encolhendo) a estabilidade.
 
 ## Pendente (importante)
 
-- **Commits e deploys (estado em 30/10 00:50 UTC)**: árvore de trabalho
-  **limpa**. Os cinco últimos commits são de 30/10 — `a919e13` (Pomodoro e
-  resumo da família fora do Início), `d72f666` (política sem nome de IA),
-  `ffb9ebb` (ordem da seção Dados), `9aca40e` (Trilha saindo para praticar)
-  e `f814bf8` (UA honesto + barreira do Google removida). **Preview**
-  publicado com a key `study-home-cards-preview-20261030-01` e
-  **production** com `study-home-cards-prod-20261030-01`, ambas `succeeded`
-  e `published: true` — production com `deployed_at 2026-10-30T00:46:53`,
-  bundle `index-CdStWkQ2.js` byte a byte igual ao local (842.112 bytes).
+- **Commits e deploys (estado em 30/10 20:07 UTC)**: árvore de trabalho
+  **limpa** desde o commit `0034adf` (rodada de produto: PWA, tutor, FSRS,
+  CSV/Anki, digest, relatório da escola e consentimento — 22 arquivos,
+  +1.353, typecheck/build/testes na mesma rodada). Depois dele, os cinco de
+  30/10 anteriores: `a919e13`, `d72f666`, `ffb9ebb`, `9aca40e` e `f814bf8`.
+  **Preview** publicado com a key `study-produto-preview-20261030-01` e
+  **production** com `study-produto-prod-20261030-01`, ambas `succeeded` —
+  production com `deployed_at 2026-10-30T20:07:37` e `published: true`,
+  bundle `index-CXJaNJAZ.js` (466.025 bytes) idêntico ao local **nos dois
+  ambientes**. Conferido por HTTP no ar: `/` e `/familia` 200 `text/html`,
+  `/sw.js` 200 `text/javascript`, `/manifest.webmanifest` 200, `/api/me`
+  401 sem sessão, `/api/app-build/info` 200 (instalador intacto) e
+  `/api/teacher/approve?token=x` devolvendo a página de token inválido = a
+  consulta ao D1 rodou, provando que as migrações novas (`stability` /
+  `difficulty`, `guardian_*`, `family_digests`) aplicaram na base existente.
   Conferido por HTTP no ar: `/` e `/familia` 200 `text/html`, `/api/me` 401
   sem sessão, bindings D1/R2/auth preservados (11 de 25 variáveis), e
   `Pomodoro`/`Resumo para a família` com 0 ocorrências no bundle enquanto
@@ -1062,12 +1066,11 @@ revisão mantendo (não encolhendo) a estabilidade.
   **e baralho da turma**. Feitos em 30/10 (parte 2): **PWA instalável**,
   tutor de dúvidas com foco, **FSRS**, importar/exportar CSV+Anki, digest
   semanal da família, relatório por escola e **consentimento de responsável**.*
-- **Arquivos modificados sem commit**: **nenhum** — `git status` vazio desde
-  30/10. Os 11 do turno anterior (chips + cronômetro, histórico, alinhamento,
-  correção do D1 e baralho da turma) e os 12 da rodada seguinte (Ajuda por
-  área, Configurações do responsável e autorização de professor, incluindo
-  `src/worker/approval.ts`) entraram nos commits anteriores a `f814bf8`;
-  os cinco de 30/10 fecharam o resto.
+- **Arquivos modificados sem commit**: **nenhum** — `git status` vazio depois
+  do `0034adf` (22 arquivos da rodada de produto) e do `docs` desta sessão.
+  Os lotes anteriores (Ajuda por área, Configurações do responsável e
+  autorização de professor, chips + cronômetro, baralho da turma, contas do
+  app) já estavam nos commits até `80ac137`.
 - **Ligar a autorização de conta de professor**: **feito e testado em 29/10**
   na produção (três segredos + deploy + e-mail entregue + clique liberando o
   painel). Sobra: repetir os segredos na aba **Preview** se quiser o mesmo
