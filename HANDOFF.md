@@ -987,22 +987,30 @@ decidir se commitamos.
   celular (viewport estreito nunca foi varrido).
 - **Problemas conhecidos registrados em 30/10** (separados das ideias acima,
   porque estão errados ou quebrados, não são feature faltando):
-  1. **`bun run dev` quebra** no `ECONNREFUSED` da porta 80 — **causa medida
-     em 30/10, e não é o que estávamos anotando ("Bun não encaminha undici").**
-     O `@cloudflare/vite-plugin` chama `miniflare.dispatchFetch(new URL(path,
-     "http://localhost"))` — origem **sem porta**. No `dispatch` do Miniflare,
-     o encaminhamento ao runtime só acontece quando `String(options.origin)`
-     casa exatamente com `userRuntimeOrigin`; não casando, cai no
-     `globalDispatcher`, que abre TCP de verdade — para `localhost:80`, sem
-     nada escutando. Prova em `tmp-mf-dispatch-test.mjs`: origem
-     `http://127.0.0.1:<porta>` → **200**; `http://localhost:<porta>` → **200**;
-     só `http://localhost` → ECONNREFUSED. Ou seja, **o `dispatchFetch`
-     funciona sob Bun** — o que falha é a comparação de origem. Não existe
-     Node nesta máquina (`process.execPath` = `bun.exe`). Correções
-     possíveis e **não tentadas**: alinhar as versões de miniflare/vite-plugin
-     (mexeria no build de produção) ou instalar Node. Enquanto isso, o preview
-     local é o `preview-serve.mjs` (Worker no Miniflare + proxy do build),
-     que usa a URL do runtime e funciona.
+  1. ~~`bun run dev` quebra no `ECONNREFUSED` da porta 80~~ — **resolvido em
+     30/10 (`291566c`)**. Causa raiz medida: o Bun resolve o specifier
+     `"undici"` para o **módulo embutido**, cujo `fetch` nativo **ignora a
+     opção `dispatcher`** (documentado em bun.sh e oven-sh/bun#36098). Sem
+     ele, o `dispatchFetch` do Miniflare não reescreve `http://localhost`
+     (sem porta) para a origem do runtime e a requisição vai parar em
+     `localhost:80` — o `ECONNREFUSED` que matava o boot **antes** de o Vite
+     subir. Prova: o mesmo teste de `tmp-mf-dispatch-test.mjs` passa com o
+     undici instalado e falha com o embutido. Correção em
+     `scripts/patch-miniflare.mjs`, chamado pelo script `dev`: aponta os
+     `require("undici")` de **toda cópia instalada** do Miniflare para o
+     pacote real em `node_modules/undici` — patch idempotente que se
+     reaplica sozinho depois de um `bun install`. Ficou no branch
+     `fix/dev-server-bun` e entrou no `main` por fast-forward.
+     **Alinhar `@cloudflare/vite-plugin` + `wrangler` foi tentado antes e não
+     resolveu** (só criou uma segunda cópia de miniflare com versão
+     divergente), por isso as faixas seguem `^1.64.0`/`^4.151.0` e o
+     `bun.lock` não mudou. Verificado: `bun run dev` sobe, `/`,
+     `/api/health`, `/api/me`, `/api/study/weekly` e `/api/decks` → **200**,
+     **zero** `ECONNREFUSED` no log; `tsc --noEmit` e `vite build` seguem
+     passando e a entrada continua `index-iUj6-T3k.js` — ou seja, o build de
+     produção não mudou. Antes disso, o preview local era o
+     `preview-serve.mjs` (Worker no Miniflare + proxy do build), que usa a URL
+     do runtime e continua funcionando.
   2. ~~Bundle de 842.112 B (gzip 243 kB)~~ — **resolvido em 30/10**: 23
      páginas viraram `React.lazy` com duas bordas de `Suspense` — uma dentro
      do `Shell`, para o menu lateral não piscar na troca de rota, e uma
@@ -1113,8 +1121,8 @@ decidir se commitamos.
 - Dev server em 5173 pode já estar no ar (PID anterior, IPv6) — reaproveitar,
   mas ele pertence a **outra thread**: `register_preview` recusa a porta 5173
   ("already belongs to another thread's preview") e manda subir outro server.
-- `bun run dev` quebra neste ambiente com ECONNREFUSED em
-  `http://localhost/__vite_plugin_cloudflare_get_export_types__` (porta 80),
-  problema pré-existente, não das mudanças — ou seja, hoje não dá para subir
-  um segundo dev server próprio; testes locais foram feitos contra o 5173 já
-  no ar (API) e a conferência visual contra o preview publicado.
+- `bun run dev` **funciona agora** (patch em `scripts/patch-miniflare.mjs`,
+  disparado pelo próprio script `dev`). Ele fica na porta que você passar
+  (`bun run dev -- --port 5199`); a 5173 continua sendo de outra thread e o
+  `register_preview` recusa essa porta — suba em outra e registre o preview
+  nela.
