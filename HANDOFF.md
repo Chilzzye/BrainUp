@@ -941,6 +941,24 @@ commit e sem publicação**.
     retry, 2× 200 com o arquivo inteiro, e `/api/health`,
     `/api/app-build/info` e `/` responderam 200 em cinco rodadas seguidas.
 
+34. **Download "indisponível" só no dev local** (30/10): o `/baixar` local
+    mostrava "Download indisponível no momento" porque o `.dev.vars` tinha um
+    `APP_BUILD_TOKEN` **diferente** do `app-build.token` que os sites usam
+    (dava 403 no upload) e o bucket local estava sem fatias. Feito: alinhado
+    os dois arquivos locais (`.dev.vars` e `app-build.token`, ambos no
+    `.gitignore`, nada de segredo em arquivo versionado) e subido o
+    instalador com `tmp-appbuild-upload.mjs` para o dev — `DELETE /build`
+    sem objetos velhos, **14 partes em 4,2 s**, manifesto
+    `BrainUp-Setup.exe` / `application/octet-stream`. **Verificado**:
+    `/api/app-build/info` → `available: true`, 115.681.792 bytes, 14 partes;
+    download completo em **200** com `Content-Disposition`, **SHA-256
+    `345e1cc2…` idêntico** ao do disco e ao baixado da **production** (os
+    três com 115.681.792 bytes); página `/baixar` com o botão ativo e o
+    "110 MB" correto (115.681.792 B = 110,3 MiB — o 120,593.073 que constava
+    era de um build antigo). Log do dev: **1×** `fetch failed`, exatamente no
+     restart do Vite ao salvar o `.dev.vars` (requisição em voo durante o
+     reload); depois disso, zero erros.
+
 **Situação**: `app/` **versionado**, o **código desta rodada não está em
 commit** (`app/main.cjs`, `app/package.json` e `HANDOFF.md` modificados), o
 site **não foi publicado** (nenhum `src/` mudou) e o **instalador novo já está
@@ -1015,7 +1033,11 @@ decidir se commitamos.
      (sem porta) para a origem do runtime e a requisição vai parar em
      `localhost:80` — o `ECONNREFUSED` que matava o boot **antes** de o Vite
      subir. Prova: o mesmo teste de `tmp-mf-dispatch-test.mjs` passa com o
-     undici instalado e falha com o embutido. Correção em
+     undici instalado e falha com o embutido. **Refinado em 30/10** com
+     `tmp-undici-origin.mjs`: o `dispatchFetch` em si **funciona** sob Bun —
+     o elo que quebra é a origem **sem porta** que o plugin passa, caindo no
+     `globalDispatcher` (que o undici embutido ignora) e indo parar em
+     `localhost:80`. Não é "Bun não encaminha undici" em geral. Correção em
      `scripts/patch-miniflare.mjs`, chamado pelo script `dev`: aponta os
      `require("undici")` de **toda cópia instalada** do Miniflare para o
      pacote real em `node_modules/undici` — patch idempotente que se

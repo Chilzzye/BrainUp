@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Download, Monitor } from 'lucide-react'
+import { Download, Monitor, ShieldAlert } from 'lucide-react'
 import { motion } from 'motion/react'
 
 import { Logo } from '../components/Shell'
@@ -71,6 +71,25 @@ export function Baixar({ standalone = false }: { standalone?: boolean }) {
             BrainUp.
           </li>
         </ol>
+
+        {/* O SmartScreen assusta mais do que protege aqui: o aviso aparece
+            porque o instalador ainda não tem assinatura digital e poucos o
+            baixaram. Dizer isso na página evita que alguém desista no meio. */}
+        <div className="mt-4 rounded-tile border border-warning/40 bg-warning-soft px-3 py-2.5">
+          <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-warning">
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <span>
+              Se o Windows mostrar <span className="font-semibold">“Windows protegeu seu computador”</span>, é o
+              SmartScreen avisando que o app é novo e ainda não tem assinatura digital — não é vírus nem o
+              antivírus achando algo.
+            </span>
+          </p>
+          <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
+            Para instalar mesmo assim, clique em{' '}
+            <span className="font-medium text-ink">Mais informações</span> e depois em{' '}
+            <span className="font-medium text-ink">Executar assim mesmo</span>.
+          </p>
+        </div>
       </div>
 
       <ul className="mt-5 space-y-2 text-[13px] text-muted">
