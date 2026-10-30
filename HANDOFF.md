@@ -921,6 +921,26 @@ commit e sem publicação**.
       há conta Apple aqui); se falhar, o usuário verá a tela do próprio provedor
       sem barreira nossa no meio.
 
+33. **Instalador publicado também no preview** (30/10): o `/baixar` do
+    preview respondia "arquivo ainda não publicado" porque o ambiente não
+    tinha o segredo **`APP_BUILD_TOKEN`** nem fatias no bucket (`FILES` já
+    existia). Feito: `sites_set_secret` com o mesmo `app-build.token` que já
+    subia a produção (key `study-appbuild-preview-20261030-01`) e o mesmo
+    `tmp-appbuild-upload.mjs` apontado para o preview — `DELETE /build` limpo
+    (0 objetos), 14 partes de 8 MB em 41,6 s e manifesto com
+    `filename: BrainUp-Setup.exe` / `contentType: application/octet-stream`.
+    **Verificado**: `/baixar` → 200 `text/html`; `/api/app-build/info` →
+    `available: true`, 115.681.792 bytes, 14 partes, versão `0.1.0`; download
+    completo de `/api/app-build/file` com **SHA-256 `345e1cc2…` idêntico** ao
+    arquivo local e ao da **production** (que também devolveu 115.681.792
+    bytes e o mesmo hash), com `Content-Disposition: attachment;
+    filename="BrainUp-Setup.exe"`. A secret passou a valer **sem redeploy** —
+    o Worker em execução aceitou o token na hora. Variáveis do preview: 12 de
+    25. **Flutuação observada**: 3× `502 Site unavailable` seguidos no
+    `/file` da production (a instabilidade já registrada no item 23); no
+    retry, 2× 200 com o arquivo inteiro, e `/api/health`,
+    `/api/app-build/info` e `/` responderam 200 em cinco rodadas seguidas.
+
 **Situação**: `app/` **versionado**, o **código desta rodada não está em
 commit** (`app/main.cjs`, `app/package.json` e `HANDOFF.md` modificados), o
 site **não foi publicado** (nenhum `src/` mudou) e o **instalador novo já está
