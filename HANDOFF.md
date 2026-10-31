@@ -1085,6 +1085,22 @@ revisão mantendo (não encolhendo) a estabilidade.
 
 ## Pendente (importante)
 
+- **Abertura nova commitada, publicação aguardando a plataforma (31/10)**:
+  commit `4183916` — o símbolo da tela de abertura agora é alinhado pela
+  base (folga de 5% no gerador, `make-icon.mjs`) e centrado pelo **núcleo
+  sólido**, não pela caixa do brilho (que deslocava 15,5px em relação ao
+  texto). Medido no build: vão logo→nome de 12px (390×844) e 14px (1280×800),
+  eixo do desenho = eixo do nome nos dois (195/195 e 640/640); PNGs regenerados
+  (`splash-symbol`, `icon-192/512`). **Não publicado**: desde ~11:40 UTC a
+  hospedagem responde 502/503 "Site unavailable" em **todos** os sites da
+  conta (BrainUp preview+production, Store, Buffcraft), com o painel dizendo
+  "Hosting usage is being checked. Sites will resume when monitoring is
+  available" — nenhum limite estourado, todos os recibos `succeeded`, estado
+  `published: true` intacto. Subir nos dois ambientes quando o 200 voltar.
+- **Lembrete de estudo (Knock) — aguardando o usuário**: passos entregues
+  (conta em dashboard.knock.app, chaves `KNOCK_API_KEY`/`KNOCK_SIGNING_KEY`
+  em Platform → API keys, provedor de e-mail conectado no Knock). Com as
+  chaves em Sites → Secrets, falta criar o workflow e ligar no worker.
 - **Commits e deploys (estado em 31/10 02:04 UTC)**: árvore de trabalho
   **limpa** (só `screenshots/`, nunca versionado) desde os três commits da
   rodada do scrollbar: `609121a` (só o `styles.css` — a remoção da barra),
