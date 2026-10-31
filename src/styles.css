@@ -144,6 +144,15 @@ html[data-appearance='dark'][data-contrast='high'] {
     background: var(--color-bg);
     color-scheme: light;
     overscroll-behavior-y: none;
+    /* Sem barra de rolagem na lateral da página: a tela continua rolando por
+       toque, mouse e teclado, e some a faixa de 17px que o navegador desenha
+       — ela encostava nas capturas de celular e empurrava o conteúdo 17px
+       para a esquerda. Só o documento; os painéis internos escondem a
+       barrinha deles pela utilidade `scrollbar-thin`. */
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar {
+    display: none;
   }
   body {
     background: var(--color-bg);
@@ -179,9 +188,17 @@ html[data-appearance='dark'][data-contrast='high'] {
   }
 }
 
-@utility scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
+/* Painéis internos (histórico do chat, listas dos cartões, conteúdo dos
+   sheets): a rolagem continua, mas a barrinha não é desenhada — mesma regra
+   do documento. Fica FORA de @layer de propósito: o Tailwind gera a utilidade
+   nativa `.scrollbar-thin { scrollbar-width: thin }` na camada `utilities`,
+   depois desta, e uma regra sem camada vence qualquer uma delas. */
+.scrollbar-thin {
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  display: none;
 }
 @utility text-balance {
   text-wrap: balance;
