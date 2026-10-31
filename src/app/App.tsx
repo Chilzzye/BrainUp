@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
-import { useEffect, lazy, Suspense } from 'react'
+import { useEffect, lazy, Suspense, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 
 import { THEMES } from '../shared/types'
@@ -78,6 +78,21 @@ function useAccessibility(textSize: string | undefined, easyRead: boolean | unde
   }, [textSize, easyRead, highContrast])
 }
 
+/** Abertura com duração mínima: a tela de carregamento fica pelo menos `ms`
+ *  contados desde que a página começou a carregar — o download do JS já conta,
+ *  então quem tem rede rápida espera só o que falta, e nunca 5s a mais do que
+ *  a rede demorou. Vale uma vez por carga da página: a navegação interna não
+ *  desmonta o Gate, então trocar de aba não repete a abertura. */
+function useIntroMin(ms: number) {
+  const [done, setDone] = useState(() => performance.now() >= ms)
+  useEffect(() => {
+    if (done) return
+    const id = setTimeout(() => setDone(true), Math.max(0, ms - performance.now()))
+    return () => clearTimeout(id)
+  }, [done, ms])
+  return done
+}
+
 /** Rotas antigas absorvidas por outra página: caem na seção certa mantendo o
  *  restante da query (?tab=, ?subject=…) que o link antigo trazia. */
 function ToSection({ to, section }: { to: string; section: string }) {
@@ -90,6 +105,9 @@ function ToSection({ to, section }: { to: string; section: string }) {
 
 function Gate() {
   const me = useMe()
+  // A tela de abertura fica pelo menos 5s: sem isto, em conexão rápida o /me
+  // responde antes do primeiro paint do app e a tela de marca pisca.
+  const introDone = useIntroMin(5_000)
   useTheme(me.data?.themeId, me.data?.appearance)
   useAccessibility(me.data?.textSize, me.data?.easyRead, me.data?.highContrast)
   // Remembers this device's accounts for the switcher panel (display only).
@@ -100,8 +118,9 @@ function Gate() {
     }
   }, [me.data])
   // Abertura do app: mesma tela do #splash do index.html (cor de marca, símbolo,
-  // nome) para não piscar branco entre o JS carregar e o /me responder.
-  if (me.isLoading) return <BootScreen />
+  // nome) para não piscar branco entre o JS carregar e o /me responder — e que
+  // permanece o tempo mínimo mesmo quando os dados chegam antes disso.
+  if (me.isLoading || !introDone) return <BootScreen />
   // A política de privacidade é pública: quem ainda não entrou precisa conseguir
   // ler antes de criar conta.
   if (me.error instanceof ApiError && me.error.status === 401) {

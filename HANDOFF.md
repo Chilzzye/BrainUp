@@ -1082,6 +1082,17 @@ revisão mantendo (não encolhendo) a estabilidade.
     - Commits desta rodada: o da scrollbar, o resto da árvore que estava
       sem commit (agrupamento de abas, mobile, botão instalar/APK, saídas
       únicas e mensagens em português) e o docs.
+44. **Tempo mínimo de abertura: 5s (31/10)** — o BootScreen do `Gate` só
+    aparecia enquanto `me.isLoading`; com o `/me` respondendo em milissegundos
+    a tela de marca piscava. Novo hook `useIntroMin(5_000)` em `App.tsx`: o
+    `Gate` mantém o BootScreen até `me.isLoading` liberar **e** os 5s
+    passarem, contados por `performance.now()` desde o carregamento da página
+    — o download do JS já conta no tempo, então nunca soma 5s a mais do que a
+    rede demorou. Vale uma vez por carga: a navegação interna não desmonta o
+    Gate, então trocar de aba não repete a abertura. **Prova**: build limpo e
+    sonda em iframe sobre o build real com `/api/me` respondendo 401 na hora
+    (o caso que piscava) — a tela de abertura saiu aos **4965 ms**
+    (`tmp-intro-test.mjs`, rota `/sonda`).
 
 ## Pendente (importante)
 
