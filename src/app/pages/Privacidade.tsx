@@ -8,7 +8,7 @@ import { Logo } from '../components/Shell'
  *  existe no código — nada aqui é promessa de recurso futuro. */
 type Block = { icon: LucideIcon; title: string; paragraphs?: string[]; bullets?: string[] }
 
-const UPDATED = '29 de outubro de 2026'
+const UPDATED = '31 de outubro de 2026'
 
 const blocks: Block[] = [
   {
@@ -26,6 +26,7 @@ const blocks: Block[] = [
       'Conta: o identificador da sua conta de acesso, seu nome e sua foto de perfil (exibidos na interface) e o seu papel — aluno, professor ou responsável.',
       'Perfil: ano escolar e escola do aluno; interesses e matérias de dificuldade; registro funcional e escola do professor.',
       'Estudo e progresso: baralhos e cartões, sessões de revisão, acertos e erros, notas de simulados e redações, tarefas, pontos, conquistas e o mapa de progresso por tópico.',
+      'Conversas: o histórico do assistente e do tutor de dúvidas fica salvo na sua conta, para você consultar o que perguntou depois.',
       'Imagens: a foto que você coloca num cartão fica no armazenamento de arquivos da sua conta. A foto do cartão de resposta (gabarito) é lida pela IA na hora e não é salva no app.',
       'Vínculos: a turma em que o aluno está e o responsável conectado pelo código — guardamos apenas o vínculo, nada além.',
       'Configurações: tema, aparência, tamanho de texto e opções de acessibilidade.',
@@ -50,8 +51,8 @@ const blocks: Block[] = [
     bullets: [
       'Freebuff (login): fornece sua conta de acesso (nome, foto e e-mail) para você entrar. O app recebe esses dados na sessão, sem gravar sua senha.',
       'Cloudflare (Freebuff Sites): hospeda o app, o banco de dados e os arquivos. É a infraestrutura do serviço, usada apenas para guardar e servir o que é seu.',
-      'Provedor externo de inteligência artificial: recebe só o texto que a IA precisa para responder — enunciados e respostas das atividades, suas mensagens no chat, o texto de redação, o resumo da semana e dados do perfil como ano escolar, interesses e matérias de dificuldade. Não enviamos e-mail, nome de login nem senha.',
-      'Resend (e-mail): usado somente para enviar a autorização de conta de professor, com nome, e-mail, registro e escola de quem pede.',
+      'Provedores de inteligência artificial (Groq e Google Gemini): recebem só o texto que a IA precisa para responder — enunciados e respostas das atividades, suas mensagens no chat e no tutor, o texto de redação, o resumo da semana e dados do perfil como ano escolar, interesses e matérias de dificuldade. Não enviamos e-mail, nome de login nem senha. Se um provedor estiver fora, o outro responde no lugar.',
+      'Resend (e-mail): usado só para dois avisos — a autorização de conta de professor (com nome, e-mail, registro e escola de quem pede) e o resumo semanal da família, que vai para o e-mail do responsável, no máximo uma vez por semana.',
       'Além disso, nada: sem redes sociais, sem publicidade e sem ferramentas de rastreamento.',
     ],
   },

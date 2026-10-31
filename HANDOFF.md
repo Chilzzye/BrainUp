@@ -1523,6 +1523,37 @@ Bateria completa, sem criar dado nem publicar nada:
 - **Reversão**: é só voltar a ordem em `callModel` (Gemini → Groq) e
   reverter a string do `failover`; nenhum segredo ou migration envolvido.
 
+## Sessão de 31/10: revisão da Ajuda/Privacidade + "Instalar app" nas Configurações
+
+- **Ajuda (13 correções)**: seção Atividades virou "desafio, trilha, prática e
+  tarefas" — as 4 seções reais da página, mais Caderno de erros/"Praticar meus
+  erros", Tutor, Simulado (ENEM, nota/histórico/foco) e Redação (5
+  competências), nada disso constava; nova seção **Família** com chip no índice
+  (código de 6 letras + resumo); locais esclarecidos (Livros dentro de
+  Cartões, Metas dentro do Progresso); Progresso com as 3 abas
+  (Resumo/Metas/Conquistas com loja e ranking); Configurações do aluno ganhou
+  Sua turma, Dados completo (privacidade, responsável, backups) e Instalar
+  app; IA lista tutor, simulado, redação, gabarito e Gerar com IA — e o
+  "gerado uma vez por dia" agora só vale para desafio/extras/memória; aviso do
+  digest por e-mail no guia do responsável; "Instalar app" nos guias de
+  professor e família.
+- **Privacidade** (data → 31/10): provedores nomeados (**Groq e Google
+  Gemini**), histórico do assistente/tutor no "o que guarda", e o Resend agora
+  descreve os dois usos (aprovação de professor + digest semanal da família →
+  e-mail do responsável, confirmado em `family.ts`: `viewer.email`).
+- **Configurações → seção Aplicativo**: linha "Instalar app" com 3 estados —
+  evento do Chrome (botão Instalar, mesmo caminho do card do Início), já
+  instalado (`isNativeApp()` ou `display-mode: standalone` → selo Instalado) e
+  sem evento (iOS/navegador sem suporte → atalho `/baixar`). Diferente do card
+  do Início, ela nunca some.
+- **No ar**: keys `study-help-privacy-install-20261031-prev-01` (21:43:01) e
+  `study-help-privacy-install-20261031-prod-01` (21:43:28), ambos `succeeded`
+  (mesmo `request_hash`). **Verificado ao vivo** (produção, sessão real):
+  Ajuda do responsável com os novos bullets (7 seções), Configurações com a
+  seção Aplicativo (`screenshots/config-aplicativo-instalar.png`), política
+  com data nova e os 4 pontos — console **vazio** nas três telas. `typecheck`
+  0 e `build` 0. O preview sem sessão cai no onboarding (já esperado).
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e

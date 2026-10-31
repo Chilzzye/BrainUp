@@ -13,6 +13,7 @@ const TOPICS = [
   { id: 'livros', label: 'Livros' },
   { id: 'metas', label: 'Metas' },
   { id: 'brincar', label: 'Brincar' },
+  { id: 'familia', label: 'Família' },
   { id: 'professor', label: 'Área do professor' },
   { id: 'progresso', label: 'Progresso' },
   { id: 'config', label: 'Configurações' },
@@ -133,6 +134,9 @@ function StudentHelp() {
             <>
               <Opt>Recomendado para você</Opt>: os baralhos que combinam com os interesses do seu perfil.
             </>,
+            <>
+              <Opt>Atalhos do dia</Opt>: Simulado, Redação, Ranking e Tarefas num toque — e, quando o navegador oferece, o card <Opt>Instalar o BrainUp</Opt> converte o site em aplicativo.
+            </>,
           ]}
         />
       </Section>
@@ -173,18 +177,33 @@ function StudentHelp() {
         />
       </Section>
 
-      <Section id="atividades" title="Atividades — o desafio do dia">
+      <Section id="atividades" title="Atividades — desafio, trilha, prática e tarefas">
         <List
           items={[
             <>
-              <Opt>8 perguntas novas por dia</Opt>, geradas pela IA com o seu ano, as suas matérias com dificuldade e os seus interesses: múltipla escolha, verdadeiro ou falso e complete a frase (as teclas 1–4 também respondem).
+              São quatro seções na mesma aba: <Opt>🎯 Desafio</Opt>, <Opt>🗺️ Trilha</Opt>, <Opt>📝 Prática</Opt> e <Opt>📋 Tarefas</Opt>.
+            </>,
+            <>
+              <Opt>🎯 Desafio</Opt>: <Opt>8 perguntas novas por dia</Opt>, geradas pela IA com o seu ano, as suas matérias com dificuldade e os seus interesses: múltipla escolha, verdadeiro ou falso e complete a frase (as teclas 1–4 também respondem).
             </>,
             'Depois de cada resposta aparece o acerto e a explicação; no fim, o resultado e o botão "Refazer o desafio".',
             'O melhor resultado do dia fica salvo e conta para a sua sequência de dias — e aparece no Progresso.',
             <>
+              <Opt>Caderno de erros</Opt>: cada questão errada fica guardada com a resposta certa — dê o feedback de retirar do caderno quando já entendeu. O atalho <Opt>Praticar meus erros</Opt> monta um Simulado focado nos tópicos que você mais errou.
+            </>,
+            <>
               <Opt>Mais atividades</Opt>: <Opt>Associar pares</Opt>, <Opt>Ordenar</Opt> e <Opt>Classificar</Opt> — formatos novos, gerados pela IA com o seu perfil (outro conjunto a cada dia), logo abaixo do desafio.
             </>,
             'Cada uma dá um toque de feedback a cada passo e, no fim, o resultado com o botão "Jogar de novo" — sem perder nada do desafio do dia.',
+            <>
+              <Opt>🗺️ Trilha</Opt>: o percurso da matéria com cada conteúdo marcado como <Opt>Dominado</Opt>, <Opt>Estudando</Opt> ou <Opt>Ainda não estudei</Opt>. Com o conteúdo escolhido, aparece o <Opt>Tutor de dúvidas</Opt> — um chat de IA com foco naquela matéria e conteúdo, para perguntar o que não entendeu, pedir exemplo ou revisão.
+            </>,
+            <>
+              <Opt>📝 Prática</Opt>: <Opt>Simulado</Opt> no estilo ENEM do seu ano (com nota, histórico e a opção de montar com foco numa matéria ou em cima dos seus erros) e <Opt>Redação</Opt> (escreva e receba a correção pelas cinco competências do ENEM, com nota total e comentários).
+            </>,
+            <>
+              <Opt>📋 Tarefas</Opt>: as tarefas que o professor lançou na turma, com prazo e orientações — marque como concluída e o selo sai do prazo.
+            </>,
             'Se aparecer um erro de IA, é a chave do serviço que não está configurada — avise o professor ou administrador.',
           ]}
         />
@@ -193,6 +212,9 @@ function StudentHelp() {
       <Section id="livros" title="Livros — recomendação diária">
         <List
           items={[
+            <>
+              Fica na aba <Opt>📖 Livros</Opt> dentro de <Opt>Cartões</Opt>, ao lado de <Opt>📚 Baralhos</Opt>.
+            </>,
             'Seis livros por dia, escolhidos entre os mais lidos/desejados que combinam com o seu ano e com os seus interesses — incluindo os games, músicas e artes que você cadastrou nas Configurações.',
             <>
               Cada livro traz a etiqueta do interesse que o trouxe e abre na <Opt>Open Library</Opt> (biblioteca aberta e gratuita).
@@ -205,6 +227,9 @@ function StudentHelp() {
       <Section id="metas" title="Metas — seus objetivos">
         <List
           items={[
+            <>
+              Fica na aba <Opt>🎯 Metas</Opt> do <Opt>Progresso</Opt> (entre Resumo e Conquistas).
+            </>,
             <>
               <Opt>Em andamento</Opt>: escreva a sua meta no campo e clique em <Opt>Criar</Opt>; marque o quadradinho para concluir (fica riscada e pode ser reaberta).
             </>,
@@ -234,6 +259,20 @@ function StudentHelp() {
             <>
               <Opt>Estímulos</Opt>: o card no fim da aba com o <Opt>Modo calmo</Opt>, que reduz animações e movimentos do app inteiro. O progresso do aluno e o perfil ficam na área do professor e em Configurações → Seu perfil.
             </>,
+          ]}
+        />
+      </Section>
+
+      <Section id="familia" title="Família — conectar um responsável">
+        <List
+          items={[
+            <>
+              A aba <Opt>Família</Opt> tem o seu <Opt>código de 6 letras</Opt>: é ele que você manda para um responsável entrar na área dele (o alfabeto não tem 0/O nem 1/I, justamente para não confundir).
+            </>,
+            <>
+              A mesma aba mostra o seu <Opt>resumo da semana</Opt> — o mesmo texto que o responsável lê na área dele, com os números dos últimos 7 dias.
+            </>,
+            'Quem entra pelo código só lê esse resumo: não vê suas configurações, não edita nada, e o vínculo pode ser desfeito a qualquer momento, dos dois lados.',
           ]}
         />
       </Section>
@@ -294,13 +333,19 @@ function StudentHelp() {
               <Opt>Identificação do estudante</Opt>: <Opt>Escola</Opt> e <Opt>Turma</Opt> escolhidas em menu (com opções, sem digitação livre — por enquanto "Escola Santa Teresa de Jesus" e os anos) e a matrícula. É a sua carteirinha; fica só na sua conta.
             </>,
             <>
+              <Opt>Sua turma</Opt>: digite o código de 6 caracteres que o professor compartilhou para entrar na turma — por aí chegam os baralhos publicados e as tarefas da turma.
+            </>,
+            <>
               <Opt>Seu perfil</Opt>: <Opt>Em qual ano você está</Opt> (12 anos do ensino brasileiro), <Opt>O que você gosta de estudar</Opt> (chips), <Opt>Games, músicas, artes e outros gostos</Opt> (você escreve o que gosta — Minecraft, bandas, animes — e isso vira recomendação de livros e deixa a IA mais seu), <Opt>Matérias com dificuldade</Opt> (só as do seu ano) e o botão <Opt>Baralhos-base do ano</Opt> para (re)criar um baralho por matéria.
             </>,
             <>
               <Opt>Aparência</Opt>: modo Claro ou Escuro. <Opt>Tema</Opt>: oito paletas de cor — a interface inteira muda.
             </>,
             <>
-              <Opt>Dados</Opt>: <Opt>Restaurar baralhos de exemplo</Opt> (substitui sua biblioteca pelos exemplos), <Opt>Limpar biblioteca</Opt> (apaga baralhos, cartões e sessões) e <Opt>Deletar conta</Opt> (apaga TUDO com confirmação e desloga — não dá para desfazer).
+              <Opt>Dados</Opt>: <Opt>Política de privacidade</Opt> em cima (o que o app guarda), <Opt>Responsável (menores)</Opt> (autorização do responsável legal), <Opt>Baixar backup</Opt> e <Opt>Importar backup</Opt> (arquivo .json com a conta inteira), <Opt>Restaurar baralhos de exemplo</Opt>, <Opt>Limpar biblioteca</Opt> (apaga baralhos, cartões e sessões) e, por último, <Opt>Deletar conta</Opt> (apaga TUDO com confirmação e desloga — não dá para desfazer).
+            </>,
+            <>
+              <Opt>Instalar app</Opt>: converte o site em aplicativo instalado (ícone na tela, sem barra do navegador) quando o navegador oferecer; sem essa opção, a própria linha leva para a página de download com o APK e o passo a passo.
             </>,
           ]}
         />
@@ -310,12 +355,12 @@ function StudentHelp() {
         <List
           items={[
             <>
-              <Opt>Assistente</Opt> (Início), <Opt>Atividades</Opt> do dia e a <Opt>Memória</Opt> com "Termos e significados" ou "Assunto à escolha" são gerados por IA.
+              <Opt>Assistente</Opt> (Início), <Opt>Tutor de dúvidas</Opt> (Trilha), <Opt>Atividades</Opt> do dia e as extras (Associar, Ordenar, Classificar), a <Opt>Memória</Opt> com "Termos e significados" ou "Assunto à escolha", o <Opt>Simulado</Opt>, a correção da <Opt>Redação</Opt>, a leitura da foto do <Opt>Gabarito</Opt> e o <Opt>Gerar com IA</Opt> dos baralhos são feitos por IA.
             </>,
             'A IA recebe o seu ano escolar, as matérias com dificuldade, os interesses e os gostos extras — por isso o conteúdo sai no seu nível e do seu jeito.',
             'As regras são de conteúdo escolar, verdadeiro e adequado a menores, conforme a Constituição e o ECA; assuntos inadequados são recusados.',
             'Os Livros não usam IA: vêm da Open Library (busca por popularidade).',
-            'Tudo é gerado uma vez por dia e guardado — reabrir a mesma tela não gasta nova chamada.',
+            'Desafio, atividades extras e a Memória são gerados uma vez por dia e guardados — reabrir a mesma tela não gasta nova chamada. Chat, tutor, simulado e redação são pedidos na hora, quando você usa.',
           ]}
         />
       </Section>
@@ -519,6 +564,9 @@ function TeacherHelp() {
               que apaga em definitivo tudo desta conta (turmas, tarefas, vínculos, perfil, progresso) e desloga. Não dá para
               desfazer.
             </>,
+            <>
+              <Opt>Instalar app</Opt>: converte o site em aplicativo instalado, com o ícone na tela — quando o navegador oferece a opção.
+            </>,
             'Faltam aqui “Sua turma”, “Identificação do estudante” e “Seu perfil”: são opções do lado do aluno.',
           ]}
         />
@@ -624,6 +672,7 @@ function GuardianHelp() {
             </>,
             'Aviso de inatividade: se o aluno não estuda há mais de 3 dias, aparece um aviso vermelho com o último acesso; sem nenhuma atividade registrada, ele também aparece.',
             'Aqui é só leitura: os números vêm do que o aluno fez nos últimos 7 dias — não existe “Gerar com IA” nesta área e nada aqui é cobrança ou nota.',
+            'De vez em quando (no máximo uma vez por semana) o mesmo resumo chega também no seu e-mail — é o boletim semanal do responsável.',
           ]}
         />
       </Section>
@@ -669,6 +718,9 @@ function GuardianHelp() {
               <Opt>Dados</Opt>: <Opt>Baixar backup</Opt> (arquivo .json dos dados desta conta), <Opt>Importar backup</Opt> e
               <Opt> Deletar conta</Opt> — apaga em definitivo a conta de responsável e desloga (o progresso do aluno não é
               apagado).
+            </>,
+            <>
+              <Opt>Instalar app</Opt>: converte o site em aplicativo instalado, com o ícone na tela — quando o navegador oferece a opção.
             </>,
             'O que não existe aqui: “Seu perfil”, “Sua turma” e “Identificação do estudante” — são opções da conta do aluno.',
           ]}

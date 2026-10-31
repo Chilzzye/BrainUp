@@ -34,6 +34,63 @@ const signInUrl = (returnTo: string) => `/auth/freebuff/signin?returnTo=${encode
 /** Corpo do arquivo de backup (GET /account/export). */
 type BackupPayload = { format: string; exportedAt?: number; tables: Record<string, unknown[]> }
 
+/** Evento do Chrome que permite instalar o PWA (o tipo padrão do TS não o
+ *  tem; o iOS Safari não dispara — lá o caminho é a página de download). */
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+
+/** Linha "Instalar app" das Configurações. Diferente do card do Início, ela
+ *  não some quando a instalação é recusada: quem procurou a opção aqui
+ *  precisa encontrá-la. Sem evento de instalação (iOS, navegador sem suporte),
+ *  a linha aponta para /baixar, que tem o APK e o passo a passo. */
+function InstallRow() {
+  const [evt, setEvt] = useState<InstallPromptEvent | null>(null)
+  const installed = isNativeApp() || window.matchMedia('(display-mode: standalone)').matches
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      event.preventDefault()
+      setEvt(event as InstallPromptEvent)
+    }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt)
+  }, [])
+  const detail = installed
+    ? 'Este dispositivo já abre a BrainUp como aplicativo.'
+    : evt
+      ? 'Abre como aplicativo, com o ícone na tela e sem barra do navegador.'
+      : 'Este navegador não instala direto — na página de download tem o APK do celular e o instalador do computador.'
+  return (
+    <div className="flex items-center gap-3 p-4">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px] font-medium">Instalar app</span>
+        <span className="block text-[12.5px] text-muted">{detail}</span>
+      </span>
+      {installed ? (
+        <span className="inline-flex h-9 shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control bg-accent-soft px-3.5 text-[13.5px] font-semibold text-accent">
+          Instalado
+        </span>
+      ) : evt ? (
+        <Button
+          onClick={async () => {
+            await evt.prompt()
+            const { outcome } = await evt.userChoice
+            if (outcome !== 'accepted') localStorage.setItem('brainup-install-dismissed', '1')
+            setEvt(null)
+          }}
+        >
+          Instalar
+        </Button>
+      ) : (
+        <Link
+          to="/baixar"
+          className="inline-flex h-9 shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-[0_1px_1px_rgb(20_20_24/0.04)]"
+        >
+          Baixar
+        </Link>
+      )}
+    </div>
+  )
+}
+
 export function Settings() {
   const { data: me } = useMe()
   const { data: rewards } = useRewards()
@@ -614,6 +671,14 @@ export function Settings() {
               </button>
             )
           })}
+        </div>
+      </section>
+
+      <section className="mt-8">
+        <h2 className="text-[14px] font-semibold">Aplicativo</h2>
+        <p className="mt-0.5 text-[12.5px] text-muted">Use a BrainUp como aplicativo, com ícone na tela.</p>
+        <div className="mt-3 divide-y divide-line rounded-card bg-surface shadow-card">
+          <InstallRow />
         </div>
       </section>
 
