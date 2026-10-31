@@ -1120,9 +1120,20 @@ revisão mantendo (não encolhendo) a estabilidade.
   rodada do scrollbar: `609121a` (só o `styles.css` — a remoção da barra),
   `1f82bae` (os outros 30 arquivos que estavam sem commit: agrupamento de
   abas, correções do celular, botão instalar + APK, saídas únicas das
-  sessões e mensagens de erro em português) e `5fd07dc` (este docs).
-  **Não há remoto** — `git remote -v` vazio, nenhum commit foi enviado ao
+  sessões e mensagens de erro em português) e `5fd07dc` (este docs).  **Não há remoto** — `git remote -v` vazio, nenhum commit foi enviado ao
   GitHub; push é impossível até configurar um.
+  - *Tentativa de remote (31/10)*: instalei o GitHub CLI via
+    `winget install GitHub.cli` (v2.103.3, binário em
+    `/c/Program Files/GitHub CLI/gh.exe`). `gh auth status` → **não
+    autenticado**, e não há token (`GH_TOKEN`/`GITHUB_TOKEN` vazias) nem
+    `~/.git-credentials` — só um `credential.helper = manager` sem sessão.
+    **Bloqueio**: criar o repo e puxar exige login do usuário; `gh auth login`
+    é interativo (browser) e não roda daqui. Ao autenticar, o caminho é
+    `gh repo create <nome> --private --source=. --remote=origin --push`
+    (ou `--public` se preferir aberto). **Pronto para push, sem segredo
+    rastreado**: 101 arquivos, e o único caso sensível é
+    `.dev.vars.example` (placeholder; `.gitignore` cobre `.dev.vars`,
+    `.dev.vars.*` e `app-build.token`).
   **Preview** publicado com a key `study-scrollbar-preview-20261031-01`
   (`succeeded`, `deployed_at 2026-10-31T02:03:56`, `published: true`) e
   **production** com `study-scrollbar-prod-20261031-01` (`succeeded`,
