@@ -121,7 +121,8 @@ ai.get('/providers', async (c) => {
       groqModels = (body?.data ?? []).map((m) => (typeof m.id === 'string' ? m.id : '')).filter(Boolean).slice(0, 80)
     }
   }
-  return privateJson(c, { providers: [primary, groq], failover: groqKeyOf(env) ? 'primary → groq' : 'sem secundária', groqModels })
+  // Qual ordem o caminho real (callModel) segue hoje: Groq na frente.
+  return privateJson(c, { providers: [primary, groq], failover: groqKeyOf(env) ? 'groq → primary' : 'sem secundária', groqModels })
 })
 
 /** Contexto do tutor de dúvidas: a matéria escolhida na Trilha, o conteúdo

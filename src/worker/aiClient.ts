@@ -1,10 +1,13 @@
 // One hardened call path for every AI feature (assistant chat, card generation
 // and the base decks created during onboarding).
 //
-// Two providers: the primary (Google Gemini through its OpenAI-compatible
-// endpoint) and a secondary Groq. The secondary is tried whenever the primary
-// fails, because one provider can be over quota or down while the other still
-// answers — the routes only care that SOME provider replied.
+// Two providers: Groq and the primary (Google Gemini through its
+// OpenAI-compatible endpoint). `callModel` tries **Groq first** (stable ~250 ms
+// vs the Gemini free tier's 4–28 s queue, measured in production) and falls
+// back to the primary whenever Groq fails, because one provider can be over
+// quota or down while the other still answers — the routes only care that
+// SOME provider replied. (`callVision` still leads with Gemini: image work is
+// its strength.)
 
 export type ProviderResult =
   | { ok: true; data: { choices?: { message?: { content?: string } }[] } | null }
@@ -182,20 +185,28 @@ export async function callVision(
   return primary
 }
 
-/** The app's single call path: primary first, secondary whenever the primary
- *  fails (any status, timeout or missing key) — so the features stay up even
- *  when one provider is over quota or down. */
+/** The app's single call path: **Groq first, primary (Gemini) as reserve**.
+ *  Invertido em 31/10 depois de medir na produção: a Groq responde em
+ *  226–334 ms toda vez, a Gemini free tier em 3,8–28,4 s (mediana ~10 s, com
+ *  timeout de 20 s acontecendo de verdade) — o aluno ficava esperando por uma
+ *  fila do Google. Qualquer falha da Groq (429, 503, timeout, sem chave) cai
+ *  na primária na hora, então os dois provedores continuam se segurando —
+ *  agora nos dois sentidos. `callVision` segue com a Gemini na frente (a
+ *  imagem continua sendo o forte dela). */
 export async function callModel(
   env: ProviderEnv,
   key: string | null | undefined,
   payload: Record<string, unknown>,
   timeoutMs = 25_000,
 ): Promise<ProviderResult> {
+  const groq = planFor(env, 'groq')
+  if (groq) {
+    const secondary = await attempt(groq, payload, timeoutMs)
+    if (secondary.ok) return secondary
+  }
   const plan = planFor(env, 'primary')
   let primary: ProviderResult
   if (plan) primary = await attempt({ ...plan, key: key ?? plan.key }, payload, timeoutMs)
   else primary = { ok: false, status: 401, detail: 'chave primária não configurada' }
-  if (primary.ok) return primary
-  if (groqKeyOf(env)) return callProvider(env, 'groq', payload, timeoutMs)
   return primary
 }

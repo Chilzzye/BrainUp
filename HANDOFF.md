@@ -1500,6 +1500,29 @@ Bateria completa, sem criar dado nem publicar nada:
   **Pendente de aprovação** — é mudança de comportamento (modelo na tela do
   aluno), não mexi.
 
+## Sessão de 31/10: inversão no ar — Groq na frente, Gemini na reserva
+
+- **Mudança**: `callModel` em `aiClient.ts` agora tenta **Groq primeiro** e
+  cai na primária (Gemini) em qualquer falha da Groq (429/503/timeout/sem
+  chave) — o inverso do que era. `callVision` (imagem) **não mudou**: Gemini
+  na frente, como estava. O `failover` do `/api/ai/providers` virou
+  `groq → primary` (o campo diz a ordem real do caminho do chat).
+- **Testes**: `bun scripts/aiFailoverCheck.ts` → **14 passaram, 0 falharam**
+  (ganhou 2 checagens do sentido novo: `Groq morta → primária assume` e
+  `Groq 401 → primária assume`); `typecheck` 0 erros; `build` exit 0.
+- **No ar**: preview key `study-ai-groq-first-20261031-prev-01` (21:20:43) e
+  produção `study-ai-groq-first-20261031-prod-01` (21:21:05) — ambos
+  `state: succeeded`, mesmo `request_hash` (build idêntico nos dois).
+- **Prova ao vivo (produção, sessão real)**: `GET /api/ai/providers` →
+  `failover: "groq → primary"`, os dois `ok:true` (Gemini 815 ms nesta
+  janela, Groq 235 ms); `POST /api/ai/chat` → **200 em 1.198 ms** com
+  resposta correta em português — antes da inversão o mesmo chat levou
+  **22.920 ms** (≈19× mais rápido). A latência da Gemini varia por janela
+  (815 ms agora, 18 s mais cedo), por isso a ordem nova: a Groq é a única
+  estável (226–334 ms em 10/10 sondas).
+- **Reversão**: é só voltar a ordem em `callModel` (Gemini → Groq) e
+  reverter a string do `failover`; nenhum segredo ou migration envolvido.
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e

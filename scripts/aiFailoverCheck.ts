@@ -33,18 +33,32 @@ const check = (name: string, cond: boolean, extra = '') => {
   check('primário saudável responde', r.ok)
 }
 
-// 2. Primário fora do ar: cai para o Groq (mock).
+// 2. Primário fora do ar: a Groq (agora a primeira) responde na hora.
 {
   const env: ProviderEnv = { AI_API_KEY: 'fake', AI_ENDPOINT: DEAD, GROQ: 'fake-groq', GROQ_ENDPOINT: mock(9291) }
   const r = await callModel(env, 'fake', { messages: [] })
-  check('primário morto → failover para Groq', r.ok)
+  check('primário morto → Groq responde', r.ok)
 }
 
-// 3. Primário recusa a chave (401): Groq assume na hora.
+// 3. Primário recusa a chave (401): a Groq nem precisa dele.
 {
   const env: ProviderEnv = { AI_API_KEY: 'bad', AI_ENDPOINT: mock(9293), GROQ: 'fake-groq', GROQ_ENDPOINT: mock(9291) }
   const r = await callModel(env, 'bad', { messages: [] })
-  check('primário 401 → Groq assume', r.ok)
+  check('primário 401 → Groq responde', r.ok)
+}
+
+// 3b. Sentido novo do failover: Groq morta → a primária assume.
+{
+  const env: ProviderEnv = { AI_API_KEY: 'fake', AI_ENDPOINT: mock(9291), GROQ: 'fake', GROQ_ENDPOINT: DEAD }
+  const r = await callModel(env, 'fake', { messages: [] })
+  check('Groq morta → primária assume', r.ok)
+}
+
+// 3c. Groq recusa a chave (401): a primária assume.
+{
+  const env: ProviderEnv = { AI_API_KEY: 'fake', AI_ENDPOINT: mock(9291), GROQ: 'bad', GROQ_ENDPOINT: mock(9293) }
+  const r = await callModel(env, 'fake', { messages: [] })
+  check('Groq 401 → primária assume', r.ok)
 }
 
 // 4. Só Groq configurado (sem chave primária): funciona mesmo assim.
