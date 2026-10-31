@@ -1085,27 +1085,28 @@ revisão mantendo (não encolhendo) a estabilidade.
 
 ## Pendente (importante)
 
-- **Commits e deploys (estado em 30/10 20:07 UTC)**: árvore de trabalho
-  **limpa** desde o commit `0034adf` (rodada de produto: PWA, tutor, FSRS,
-  CSV/Anki, digest, relatório da escola e consentimento — 22 arquivos,
-  +1.353, typecheck/build/testes na mesma rodada). Depois dele, os cinco de
-  30/10 anteriores: `a919e13`, `d72f666`, `ffb9ebb`, `9aca40e` e `f814bf8`.
-  **Preview** publicado com a key `study-produto-preview-20261030-01` e
-  **production** com `study-produto-prod-20261030-01`, ambas `succeeded` —
-  production com `deployed_at 2026-10-30T20:07:37` e `published: true`,
-  bundle `index-CXJaNJAZ.js` (466.025 bytes) idêntico ao local **nos dois
-  ambientes**. Conferido por HTTP no ar: `/` e `/familia` 200 `text/html`,
-  `/sw.js` 200 `text/javascript`, `/manifest.webmanifest` 200, `/api/me`
-  401 sem sessão, `/api/app-build/info` 200 (instalador intacto) e
-  `/api/teacher/approve?token=x` devolvendo a página de token inválido = a
-  consulta ao D1 rodou, provando que as migrações novas (`stability` /
-  `difficulty`, `guardian_*`, `family_digests`) aplicaram na base existente.
-  Conferido por HTTP no ar: `/` e `/familia` 200 `text/html`, `/api/me` 401
-  sem sessão, bindings D1/R2/auth preservados (11 de 25 variáveis), e
-  `Pomodoro`/`Resumo para a família` com 0 ocorrências no bundle enquanto
-  `Recomendado para você` e `Missões do dia` continuam com 1. O **app de
-  desktop foi reiniciado às 00:47:32** (depois do deploy) para buscar o
-  bundle novo.
+- **Commits e deploys (estado em 31/10 02:04 UTC)**: árvore de trabalho
+  **limpa** (só `screenshots/`, nunca versionado) desde os três commits da
+  rodada do scrollbar: `609121a` (só o `styles.css` — a remoção da barra),
+  `1f82bae` (os outros 30 arquivos que estavam sem commit: agrupamento de
+  abas, correções do celular, botão instalar + APK, saídas únicas das
+  sessões e mensagens de erro em português) e `5fd07dc` (este docs).
+  **Não há remoto** — `git remote -v` vazio, nenhum commit foi enviado ao
+  GitHub; push é impossível até configurar um.
+  **Preview** publicado com a key `study-scrollbar-preview-20261031-01`
+  (`succeeded`, `deployed_at 2026-10-31T02:03:56`, `published: true`) e
+  **production** com `study-scrollbar-prod-20261031-01` (`succeeded`,
+  `deployed_at 2026-10-31T02:04:31`, `published: true`), manifesto
+  `deploy.json`, typecheck e build verdes antes de subir. Conferido por HTTP
+  **nos dois ambientes**: `/` 200 `text/html` com entrada
+  `index-TVxgSn1P.js` e CSS `index-fhFAzEA6.css` idênticos aos do build
+  local, `/sw.js` 200, `/manifest.webmanifest` 200, `/api/me` 401 sem
+  sessão, `/.well-known/assetlinks.json` 200 (rota nova do APK) e
+  `/BrainUp.apk` 200 com 2.521.132 bytes. No CSS publicado as duas regras
+  novas estão presentes e na ordem que faz vencer: `html{…
+  scrollbar-width:none}` e `.scrollbar-thin` nativo do Tailwind **antes** do
+  nosso `.scrollbar-thin{scrollbar-width:none}`. Bindings preservados nos
+  dois (D1 `DB`, R2 `FILES`, secrets de e-mail e IA), 12 de 25 variáveis.
   **Observações que continuam válidas**: o 403 do console só aparece quando o
   papel muda com a página aberta — em carga normal de aluno o guard do App.tsx
   nem monta a página de professor, não é bug de aluno. Teste no público de
