@@ -1027,6 +1027,62 @@ acrescentando 1 cartão, arquivo sem cartões → 400, round-trip CSV ida e volt
 sessão de estudo gravando FSRS (`S=3,17d D=5,28 → vence em 3d`) e a segunda
 revisão mantendo (não encolhendo) a estabilidade.
 
+42. **Rodada de mobile + publicação (30/10, madrugada)**:
+    - Varredura 390×844 (produção + dev, 25 telas) achou 3 quebras, **todas
+      corrigidas e verificadas (231→0, 4→0, label sem corte)**: (a) baralho
+      `/decks/:id` rolando 231px — as linhas de tópico do
+      `grid-cols-[1fr_1fr_auto]` agora empilham abaixo de `sm` (`Deck.tsx`);
+      (b) "Acompanhamento" cortado no menu de baixo — o `<span>` do
+      `Shell.tsx` ganhou `w-full truncate text-center` (sem `w-full` o item do
+      flex vira max-content e o truncate nunca corta); (c) chips "Faltam N
+      pts" 4px além da viewport — avatares para `grid-cols-2` no celular
+      (`Rewards.tsx`). Evidências em `screenshots/mobile-0*.png`.
+    - **Botão "Instalar app"** novo no Início (`Home.tsx`): escuta
+      `beforeinstallprompt`, some ao aceitar/recusar (recusa gravada no
+      `localStorage`). iOS não dispara o evento — lá segue o menu do navegador.
+    - Lacuna da varredura fechada no dev alternando o papel do `dev-user` via
+      D1 local (estado restaurado: `student` / `onboarded_at 1793391757870` /
+      registry null): **área do professor** (6 telas), **onboarding** (2
+      passos) e **família** — todos limpos.
+    - `tsc --noEmit` e `vite build` verdes; build `index-B4Fp3RhI.js` (464,14
+      kB / gzip 147) publicado nos dois ambientes — preview key
+      `7c303839-dc54-43e8-b149-605ad2f35bfe`, production key
+      `32fc95bc-911a-4530-8085-0565f7b2d45b`, ambos `succeeded`. Isso
+      publicou **também o corte `React.lazy` (item 2) e a agrupação de abas
+      que estava sem commit**. No ar: `/` com o bundle novo, `/sw.js` e
+      manifest 200, `/api/me` 401 anônimo, produção recarregando com
+      **console vazio** e chunks (`Familia-DB_OlXPq.js`) sob demanda.
+    - **Árvore de trabalho com 13 arquivos modificados sem commit** (abas das
+      rodadas anteriores + esta) — publicado assim mesmo; commit pendendo de
+      ordem sua. Observação: a nav da família agora é só 3 itens **sem
+      "Mais"** (código atual: "responsável (3) cabem todos fixos") — mudou
+      entre o bundle anterior e este.
+
+43. **Sem barra de rolagem + fechamento da árvore (30/10, madrugada)**:
+    - `styles.css`: o `html` ganhou `scrollbar-width: none` — a faixa
+      clássica de 17px aparecia em toda captura de celular e empurrava o
+      conteúdo de 390px para 373px — e a regra de painel
+      (`.scrollbar-thin`) passou a esconder a barrinha do chat, do tutor e
+      dos sheets. **Armadilha registrada**: o Tailwind emite a utilidade
+      nativa `.scrollbar-thin{scrollbar-width:thin}` **depois**, na camada
+      `utilities`, com a mesma especificidade — um `@utility` nosso perdia
+      em silêncio (só o `::-webkit` passava). A regra ficou **fora de
+      `@layer`**, e no CSS construído ela ainda sai depois da nativa, então
+      vence nos dois cenários.
+    - Verificado ao vivo: `scrollbar-width: none` no documento e em cada
+      painel, **0px reservados** num painel que transborda e `scrollTop`
+      0 → 100; as quatro prints `screenshots/arrumo-0*` refeitas e medidas
+      pixel a pixel (as 16 últimas colunas são o fundo da página,
+      `220,236,251`, até x=389 — nenhuma faixa cinza).
+    - **Achado de teste**: `requestAnimationFrame` não dispara em aba que
+      não está sendo pintada, então o `AnimatePresence` do Learn nunca
+      completava a saída e a sessão **parecia** travar depois do clique
+      (o placar subia, o cartão não). Captura e gravação forçam o
+      compositor a rodar; em janela visível não acontece.
+    - Commits desta rodada: o da scrollbar, o resto da árvore que estava
+      sem commit (agrupamento de abas, mobile, botão instalar/APK, saídas
+      únicas e mensagens em português) e o docs.
+
 ## Pendente (importante)
 
 - **Commits e deploys (estado em 30/10 20:07 UTC)**: árvore de trabalho
@@ -1130,9 +1186,8 @@ revisão mantendo (não encolhendo) a estabilidade.
      não resolvia. Entrada: **842,11 → 464,19 kB** (gzip 243 → 147) em 40
      chunks, e o `vite build` agora roda **sem nenhum aviso**. Verificado no
      preview: `/`, `/trilha` e `/settings` renderizando, chunks puxados sob
-     demanda pelo log de rede e **console vazio**. Eager ficaram só as telas
-     que precisam aparecer instantaneamente (SignIn, Privacidade, Baixar,
-     SetupNeeded). **Não publicado.**
+     demanda pelo log de rede e **console vazio**. Eager ficaram só as     telas que precisam aparecer instantaneamente (SignIn, Privacidade, Baixar,
+     SetupNeeded). **Publicado em 30/10 (entrada 42).**
   3. **Login com Apple nunca testado** (não há conta Apple aqui). Com a
      barreira removida no `f814bf8` é a única via de login que ninguém
      verificou; se falhar, o usuário vê a tela do provedor sem barreira nossa.
@@ -1140,7 +1195,29 @@ revisão mantendo (não encolhendo) a estabilidade.
      professor (`TESTE-APROVACAO-2026` / `Escola de teste (homologação)`)
      continuam na produção: apagar secret e agir como o usuário daquele
      pedido exigem painel/login, não ferramenta daqui.
-  5. **Viewport estreito nunca varrido** — o celular segue sem verificação.
+  5. ~~Viewport estreito nunca varrido~~ — **varrido em 30/10** (390×844,
+     produção + dev, 25 telas): três quebras achadas, registradas no item 6.
+  6. **Quebras de layout no celular (30/10, varredura 390×844)**:
+     1. **Baralho `/decks/:id` — 231px de rolagem horizontal** (pior quebra):
+        as linhas de tópico usam `grid grid-cols-[1fr_1fr_auto]` com o cluster
+        de stats (~284px, spans `w-[72px]`/`w-[88px]` + `gap-3`) — o min-content
+        das colunas não cabe em 373px e **114 elementos saem da tela**.
+        Evidência: `screenshots/mobile-05-baralho-rolagem.png`.
+     2. **Menu de baixo (área do responsável, no ar)**: o label
+        "Acompanhamento" (101px) não encolhe na célula de 72px — `items-center`
+        + nowrap sem `min-w-0` impede o truncate e a página corta o "A"
+        (span em `left: -9px`; vira "companhamer"). Mesmo padrão do Shell do
+        aluno, mas lá os labels (Início/Cartões/Atividades/Brincar) cabem.
+        Evidência: `screenshots/mobile-01-nav-recortada.png`.
+     3. **Conquistas `/stats?secao=conquistas` — 4px**: os chips "Faltam
+        40/60/80 pts" (`shrink-0`) empurram a linha 4px além da viewport.
+     **Limpo**: landing/login, `/familia`, `/ajuda`, `/settings`, `/sobre`,
+     `/privacidade`, `/baixar`, folha "Mais" (produção); `/`, `/cartoes`
+     (aba Livros), `/atividades` (Desafio/Trilha/Prática/Redação), `/stats`
+     (Metas/Ranking), `/revisar`, `/brincar`, `/gabarito`, flashcards/learn/
+     match (dev). **Não varrido**: onboarding (exige conta não iniciada) e a
+     área do professor (a sessão da produção é de responsável e o dev é de
+     aluno — trocar papel mexe em dado real).
 
 ## Verificação já feita
 
@@ -1221,6 +1298,95 @@ revisão mantendo (não encolhendo) a estabilidade.
   exige duas contas e aqui só há uma sessão autenticada (a tela de login pede
   credenciais de Google/Apple/GitHub que eu não tenho). Esse caminho continua
   coberto só pelo teste de API do turno anterior.
+
+- **Fluxo "Praticar meus erros" ponta a ponta (30/10, dev server 5199 +
+  stub de IA)**: causa do 502 em `/api/activities/today` achada — o `.dev.vars`
+  aponta `AI_ENDPOINT=http://127.0.0.1:9999` e o stub estava subindo na 8799;
+  subindo o stub na 9999 o 502 virou 200 na hora. E2E no navegador: caderno
+  com 3 erradas (endpoint real `POST /activities/score`), link "Praticar
+  estes erros" → `?secao=pratica&tab=simulado&focus=errors`, título "Simulado
+  dos meus erros", chip **Foco: meus erros — Matemática — frações, História —
+  Brasil Colônia** (vem do `errorTopics` do caderno; prompt da linha 292 do
+  `study.ts` manda a IA cobrir exatamente esses tópicos), timer com Pausar
+  rodando, 8 questões respondidas, **Corrigir** → tela 8/8 100% "Placar salvo",
+  `POST /study/mock/score` **201** e o histórico devolvendo
+  `{correct: 8, total: 8}` do dia. "Voltar ao simulado do dia" limpa o
+  `focus=errors` e volta ao título "Simulado do dia". Recarga fechando com
+  **zero erros de console** (só HMR/vite). Descoberta lateral: sem sessão o dev
+  server responde como `dev-user` (Alex Morgan) — shim local, não vale fora do
+  dev. Stubs antigos na 8799 encerrados; só o da 9999 fica no ar.
+
+## Sessão de 30/10 — arrumo pedido: repetição, painel de debug, botão duplicado e mensagens técnicas
+
+1. **Repetição de entrada/saída** — `App.tsx`: o ramo do professor listava 15
+   rotas `<Navigate to="/" />` (cartoes, atividades, simulado, redacao, ranking,
+   tarefas, trilha, metas, conquistas, brincar, pratica, gabarito, familia,
+   revisar, decks/:id) fazendo EXATAMENTE o que o catch-all `*` já fazia; virou
+   um comentário. No navegador, o painel "Trocar de conta": cada linha de conta
+   antiga tinha um "Entrar" apontando para o mesmo URL do "Adicionar nova
+   conta" (e prometia entrar naquela conta, quando na verdade abria o login do
+   Freebuff). Agora o "Entrar" por linha só existe no app nativo (troca de
+   partição); no navegador fica um único botão "Entrar com outra conta".
+2. **Controle de ambiente/debug tirado da UI** — o cartão **"Status das IAs"**
+   de Configurações saiu (modelo, latência, `Erro 429`, "Sem chave configurada
+   em Sites → Segredos", botão "Testar agora"): era diagnóstico de quem cuida
+   do app parado na tela de quem estuda. `GET /api/ai/providers` continua de pé
+   (é o que `scripts/aiFailoverCheck.ts` consulta) e `ProviderStatus`/`testAi`
+   saíram do `Settings.tsx`. A dica de sessão de desenvolvimento perdeu o nome
+   da variável (`FREEBUFF_CLIENT_ID`).
+3. **Botão duplicado** — `Extras.tsx`: no estado de erro, o "Voltar" do corpo
+   repetia o "Voltar" já presente no topo da mesma tela (mesma ação, mesma
+   dobra); ficou só o "Tentar de novo".
+4. **Mensagens de erro sem texto técnico**:
+   - `lib/api.ts` (mudança central): falha de `fetch` vira `ApiError(0,
+     "Não conseguimos falar com o servidor agora…")` e o fallback de
+     `statusText` virou frase em português — alcança todos os pontos que mostram
+     `error.message` de uma vez (toasts, chat, páginas de erro), que antes
+     podiam exibir "Failed to fetch" / "Internal Server Error".
+   - `routes/ai.ts` `providerMessage`: sem status HTTP, sem o detalhe do
+     provedor e sem "Sites → Segredos"; o detalhe técnico continua indo para o
+     log (`console.error('ai: provedor falhou (status …) …')`).
+   - `aiClient.ts` `AI_NOT_CONFIGURED`: sem nomes de variável/segredo.
+   - `db.ts` / `decks.ts`: mensagens de storage sem D1/R2/DB/FILES; a
+     instrução técnica ficou só na linha de operador do `SetupNeeded`
+     ("Para quem cuida do app: …").
+   - `routes/account.ts` (import de backup): `tabela "x" não existe` /
+     `valor inesperado em x.y` / `x.y ausente` viraram frases; o detalhe vai
+     para o log.
+   - `AssistantChat.tsx` / `Tutor.tsx`: só mostram `message` quando o erro é
+     `ApiError`.
+   - `App.tsx`: `/me` que falha sem resposta HTTP não joga texto de máquina na
+     tela de "Quase lá".
+5. **Saídas duplicadas do fim da sessão (pedido seguinte)** — `StudyFrame`
+   (`Shell.tsx`) ganhou `hideExit`: some o "Sair" do topo quando o corpo da
+   tela já oferece aquela mesma saída, mantendo o espaço reservado para o título
+   não pular. Ligado em `Flashcards`/`Learn`/`Match` com `hideExit={done}` (o
+   `Summary` tem "Voltar ao baralho", o mesmo destino do Sair) e nos dois
+   estados da `Review` (vazia e concluída: o corpo tem "Ir para Cartões" /
+   "Voltar a Cartões"). O estado ativo da revisão continua com o "Sair" — ele é
+   a única saída de lá.
+
+### Verificação
+
+- `bun run typecheck` → 0 e `bun run build` → 0 (bundle 465 kB).
+- Preview no dev server da thread (5199): Configurações renderiza sem o cartão
+  de IA (Tema → Dados), dica dev na forma nova, Início normal; rede só 200 e
+  **zero erros de console**.
+- **Saídas**: fim da sessão de flashcards (8 cartões, "Rodada perfeita") →
+  cabeçalho só com o título, sem "Sair", e no corpo "Voltar ao baralho" +
+  "Estudar de novo" + link de Cartões; revisão rodando ("1 de 12") → "Sair"
+  presente; revisão concluída (12/12) → cabeçalho sem "Sair", corpo com
+  "Voltar a Cartões" + "Revisar de novo". Zero erro de console novo.
+- `providerMessage` exercitado com 6 status (0/429/503/401/404/400) — todas as
+  frases em português, e o `console.error` saindo no log do Worker.
+- `api()` chamada de dentro da página: 404 → `ApiError` com "Não encontrado."
+  (status 404 preservado, então retries/401 continuam iguais).
+
+### O que NÃO mexi (diga se quiser cortar)
+
+- **QuickLinks do Início** (Simulado, Redação, Ranking, Tarefas): são atalhos
+  para seções que já estão no menu (Atividades·Prática e Progresso), mas são o
+  único caminho de 1 clique até lá — cortar enterra esses recursos a 3 cliques.
 
 ## Dicas do ambiente
 
