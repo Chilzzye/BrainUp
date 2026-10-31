@@ -96,7 +96,11 @@
         }
         #splash .sparks { display: block; }
         #splash img { width: 148px; height: 148px; }
-        #splash strong { font-size: 26px; }
+        /* O símbolo tem ~7px de folga transparente embaixo e a caixa do
+           nome tem entrelinha: sem isto o nome fica a ~20px do desenho
+           ("desconexa"). Com -20px, sobram ~10px de ar real e o nome vem
+           colado no símbolo. No celular, os -8px continuam como estavam. */
+        #splash strong { font-size: 26px; margin-top: -20px; }
       }
       @media (prefers-reduced-motion: reduce) {
         #splash img, #splash .dots i, #splash .sparks i { animation: none; }

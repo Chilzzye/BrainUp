@@ -1580,6 +1580,30 @@ Bateria completa, sem criar dado nem publicar nada:
   do resultado veio com quadro velho do compositor (o DOM já estava no
   resultado); recaptura em arquivo novo resolveu.
 
+## Sessão de 31/10: abertura do desktop — nome colado no símbolo
+
+- **Diagnóstico**: no desktop o nome ficava a **~20px de ar** do desenho:
+  folga transparente do PNG (**4,9%** = 7,3px em148) + gap do grid (14) −
+  margem (−8) + entrelinha do `text-[26px]`. Medido com canvas varrendo o
+  alfa do `splash-symbol.png` (folga base25/512, símbolo31,8% da altura,
+  sobra323px de ar EM CIMA — símbolo encostado na base, de propósito das
+  rodadas anteriores).
+- **Ajuste (desktop só, celular intacto)**: `#splash strong { margin-top:
+  -20px }` no `@media (min-width: 768px)` do index.html + `md:-mt-5` no
+  BootScreen do App.tsx (os dois espelhos continuam idênticos). Medido ao
+  vivo no harness a1440×900: `gapCssEntreCaixas = -6` (14−20), do desenho
+  ao texto **~8px com a entrelinha** (antes ~20).
+- **Harness de medição**: `dist/client/splash.html` = HTML do build sem o
+  `<script module>` (React não monta, o #splash fica eterno), servido por
+  `tmp-splash-serve.mjs` (bun, porta4181, PID registrado com o preview).
+  Serviu para medir sem a corrida dos3s — `vite preview` não serve: ele
+  redireciona `.html` para a rota SPA.
+- **Print bloqueada**: a janela do Freebuff estava minimizada/oculta e o
+  Chromium não desenha aba oculta (erro "has not been drawn yet") — a prova
+  aqui é numérica + o Preview tab mostrando a tela ao vivo. Deploys keys
+  `study-splash-desktop-gap-20261031-prev-01` (22:47:07) e `-prod-01`
+  (22:47:44), ambos `succeeded`; `typecheck`0 e `build`0.
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e

@@ -268,7 +268,7 @@ function BootScreen() {
         height={112}
         className="size-28 [animation:splash-float_3.6s_ease-in-out_infinite] [filter:drop-shadow(0_10px_24px_rgba(0,0,0,0.18))] motion-reduce:[animation:none] md:size-[148px]"
       />
-      <strong className="-mt-2 text-[22px] font-bold tracking-[-0.01em] md:text-[26px]">BrainUp</strong>
+      <strong className="-mt-2 text-[22px] font-bold tracking-[-0.01em] md:-mt-5 md:text-[26px]">BrainUp</strong>
       <span className="-mt-1 max-w-[340px] text-center text-[10.5px] font-medium uppercase leading-relaxed tracking-[0.15em] text-white/75 [text-wrap:balance]">
         Aprender do seu jeito, evoluir de verdade
       </span>
