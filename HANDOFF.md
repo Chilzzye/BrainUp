@@ -1096,18 +1096,15 @@ revisão mantendo (não encolhendo) a estabilidade.
 
 ## Pendente (importante)
 
-- **Abertura nova commitada, publicação aguardando a plataforma (31/10)**:
-  commit `4183916` — o símbolo da tela de abertura agora é alinhado pela
-  base (folga de 5% no gerador, `make-icon.mjs`) e centrado pelo **núcleo
-  sólido**, não pela caixa do brilho (que deslocava 15,5px em relação ao
-  texto). Medido no build: vão logo→nome de 12px (390×844) e 14px (1280×800),
-  eixo do desenho = eixo do nome nos dois (195/195 e 640/640); PNGs regenerados
-  (`splash-symbol`, `icon-192/512`). **Não publicado**: desde ~11:40 UTC a
-  hospedagem responde 502/503 "Site unavailable" em **todos** os sites da
-  conta (BrainUp preview+production, Store, Buffcraft), com o painel dizendo
-  "Hosting usage is being checked. Sites will resume when monitoring is
-  available" — nenhum limite estourado, todos os recibos `succeeded`, estado
-  `published: true` intacto. Subir nos dois ambientes quando o 200 voltar.
+- **Abertura nova PUBLICADA nos dois ambientes (31/10)**: o commit `4183916`
+  (símbolo centrado pelo núcleo sólido, folga de 5% no `make-icon.mjs`) tinha
+  ficado de fora por causa do apagão da hospedagem (502/503 de ~11:40 UTC).
+  A plataforma voltou, e o build de `c13edc5` (tempo mínimo de abertura de 5s)
+  publicado agora **inclui** o `4183916` — os dois no ar juntos. Recibos desta
+  publicação: preview `study-intro-5s-20261031-01` e produção
+  `study-intro-5s-20261031-prod-01`, ambos `succeeded` (19:09 UTC), bundle
+  `index-Bs6ehw7c.js` servido na produção = o mesmo do build local (`/` 200
+  `text/html`, JS/CSS com tipo correto).
 - **Lembrete de estudo (Knock) — aguardando o usuário**: passos entregues
   (conta em dashboard.knock.app, chaves `KNOCK_API_KEY`/`KNOCK_SIGNING_KEY`
   em Platform → API keys, provedor de e-mail conectado no Knock). Com as
