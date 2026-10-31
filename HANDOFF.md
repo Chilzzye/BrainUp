@@ -1467,6 +1467,38 @@ Bateria completa, sem criar dado nem publicar nada:
 - **Git**: árvore limpa; remote continua **sem autenticação** (`gh auth
   login` é com você — ver seção anterior).
 
+## Sessão de 31/10: por que a primária demora 5–28 s (diagnóstico)
+
+- **Medição** (sonda `/api/ai/providers`, `max_tokens:4` — latência quase toda
+  de fila do provedor, não de geração): **8 amostras da primária**
+  (`gemini-3.6-flash`): 3,8 / 4,4 / 5,2 / 9,1 / 11,7 / 13,1 / 18,5 / **28,4 s**
+  → mediana ≈ **10 s**. Groq (`openai/gpt-oss-120b`) nas mesmas amostras:
+  **226–334 ms** (média ≈ 265 ms), zero falha.
+- **O caso de 28,4 s é um timeout confirmado**: a tentativa estoura o
+  `AbortSignal.timeout(20_000)` da sonda, dorme 1 s e só responde na 2ª
+  tentativa (20 + 1 + 7,4 ≈ 28,4). No caminho real do chat o timeout é
+  **25 s** e a sequência é `[3.6, 3.6, 3.8]` com esperas de 1 s/2 s — ou seja,
+  o pior caso do chat antes de chegar na Groq é **~78 s**. O failover só
+  reage a falha, nunca a lentidão: uma primária lenta segura a resposta
+  inteira.
+- **Causa provável: fila da camada free tier do Google**. A pesquisa de docs
+  mostra Gemini free tier sem garantia de latência (e limites aggregados de
+  ~5 RPM / **20 req/dia** para o 3.6-flash), TTFT típico ~2 s mesmo pago, vs
+  **~234 ms** do gpt-oss-120b na Groq — gap de 10–15× documentado.
+- **Cotas livres (pesquisa, 31/10)**: Groq free = 30 RPM, 1.000 req/dia,
+  8K TPM, 200K tokens/dia → na prática ~80 prompts pesados/dia (uma geração
+  de baralho de 2,5K tokens come ~1/80 da cota do dia); 429 → `RETRYABLE` →
+  cai na primária automaticamente. Gemini free = ~20 req/dia (agregador; a
+  Google não publica mais tabela por modelo). Fontes: ai.google.dev/gemini-api/docs/rate-limits,
+  console.groq.com/docs/rate-limits.
+- **Recomendação dada ao usuário**: **inverter — Groq na frente, Gemini na
+  reserva**. Ganho: chat de ~10 s (pior caso 78 s) para <1 s; a Groq ainda tem
+  50× mais req/dia que a Gemini; e a ordem atual desperdiça a cota minúscula
+  da Gemini só para o usuário esperar. O `callVision` mantém a Gemini na
+  frente (só ela faz imagem hoje), e o failover 429 já protege a Groq.
+  **Pendente de aprovação** — é mudança de comportamento (modelo na tela do
+  aluno), não mexi.
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e
