@@ -1082,17 +1082,23 @@ revisão mantendo (não encolhendo) a estabilidade.
     - Commits desta rodada: o da scrollbar, o resto da árvore que estava
       sem commit (agrupamento de abas, mobile, botão instalar/APK, saídas
       únicas e mensagens em português) e o docs.
-44. **Tempo mínimo de abertura: 5s (31/10)** — o BootScreen do `Gate` só
+44. **Tempo mínimo de abertura: 3s (31/10)** — o BootScreen do `Gate` só
     aparecia enquanto `me.isLoading`; com o `/me` respondendo em milissegundos
-    a tela de marca piscava. Novo hook `useIntroMin(5_000)` em `App.tsx`: o
-    `Gate` mantém o BootScreen até `me.isLoading` liberar **e** os 5s
-    passarem, contados por `performance.now()` desde o carregamento da página
-    — o download do JS já conta no tempo, então nunca soma 5s a mais do que a
-    rede demorou. Vale uma vez por carga: a navegação interna não desmonta o
-    Gate, então trocar de aba não repete a abertura. **Prova**: build limpo e
-    sonda em iframe sobre o build real com `/api/me` respondendo 401 na hora
-    (o caso que piscava) — a tela de abertura saiu aos **4965 ms**
-    (`tmp-intro-test.mjs`, rota `/sonda`).
+    a tela de marca piscava. Novo hook `useIntroMin` em `App.tsx`: o `Gate`
+    mantém o BootScreen até `me.isLoading` liberar **e** o tempo mínimo
+    passar, contado por `performance.now()` desde o carregamento da página —
+    o download do JS já conta no tempo, então nunca soma o mínimo a mais do
+    que a rede demorou. Vale uma vez por carga: a navegação interna não
+    desmonta o Gate, então trocar de aba não repete a abertura. **Medido com
+    instrumentação** (valores expostos no `window` durante o teste, depois
+    removidos): com o `/me` respondendo 401 na hora, `meSettledAt: 88` ms e
+    `introDoneAt: 3491` ms — ou seja, o `/me` nunca é o que segura; quem segura
+    é o `introDone`, que dispara ~490 ms depois do agendado porque no build de
+    produção a thread principal está ocupada com o bundle e os lazy chunks e o
+    `setTimeout` atrasa. A regra é "pelo menos N": a folga é só para cima, a
+    tela nunca some antes do previsto. **5s → 3s (31/10)**: o usuário achou 5s
+    demais; a constante virou `useIntroMin(3_000)` (confirmado `d_(3e3)` no
+    bundle `index-B832YPBg.js`). Typecheck e build limpos.
 
 ## Pendente (importante)
 

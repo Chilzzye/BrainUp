@@ -105,9 +105,9 @@ function ToSection({ to, section }: { to: string; section: string }) {
 
 function Gate() {
   const me = useMe()
-  // A tela de abertura fica pelo menos 5s: sem isto, em conexão rápida o /me
+  // A tela de abertura fica pelo menos 3s: sem isto, em conexão rápida o /me
   // responde antes do primeiro paint do app e a tela de marca pisca.
-  const introDone = useIntroMin(5_000)
+  const introDone = useIntroMin(3_000)
   useTheme(me.data?.themeId, me.data?.appearance)
   useAccessibility(me.data?.textSize, me.data?.easyRead, me.data?.highContrast)
   // Remembers this device's accounts for the switcher panel (display only).
