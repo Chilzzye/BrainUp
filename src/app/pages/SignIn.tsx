@@ -60,7 +60,7 @@ export function SetupNeeded({ message }: { message: string }) {
         </div>
         <h1 className="mt-4 text-[20px] font-semibold tracking-tight">Quase lá</h1>
         <p className="mt-2 text-[14px] leading-relaxed text-muted">{message}</p>
-        <p className="mt-4 text-[13px] text-faint">No Freebuff, peça ao agente para adicionar o armazenamento D1 chamado DB e o R2 chamado FILES, e faça o deploy novamente.</p>
+        <p className="mt-4 text-[13px] text-faint">Para quem cuida do app: falta o armazenamento dos dados — adicione o D1 (DB) e o R2 (FILES) e faça o deploy de novo.</p>
       </div>
     </div>
   )

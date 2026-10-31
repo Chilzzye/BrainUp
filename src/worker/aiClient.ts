@@ -55,9 +55,11 @@ const geminiKeyOf = (env: ProviderEnv): string | undefined => env.AI_API_KEY ?? 
 /** True when at least one provider has a key: the AI features work either way. */
 export const hasAi = (env: ProviderEnv): boolean => Boolean(primaryKeyOf(env) ?? groqKeyOf(env))
 
-/** Shared 503 body for routes when no provider key exists at all. */
+/** Shared 503 body for routes when no provider key exists at all.
+ *  Nome de variável e de segredo não vão para a tela de quem estuda: quem
+ *  cuida do app acha os nomes no README, no .dev.vars.example e no HANDOFF. */
 export const AI_NOT_CONFIGURED =
-  'A IA ainda não está configurada. Adicione a chave da Gemini (AI_API_KEY, BRAINUP ou GEMINI_API) ou da Groq (GROQ ou GROQ_AI_API) em Sites → Segredos — o Worker lê os segredos na hora, sem novo deploy.'
+  'A IA ainda não foi ativada neste app. Quem administra liga ela em Sites → Segredos, adicionando a chave da Gemini ou da Groq — o segredo é lido na hora, sem novo deploy.'
 
 type Plan = { endpoint: string; key: string; models: [string, string] }
 

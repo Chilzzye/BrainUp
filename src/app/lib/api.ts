@@ -14,14 +14,25 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {}
-  const response = await fetch(`/api${path}`, {
-    credentials: 'same-origin',
-    ...rest,
-    headers: { accept: 'application/json', ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...(rest.headers ?? {}) },
-    body: json !== undefined ? JSON.stringify(json) : rest.body,
-  })
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      credentials: 'same-origin',
+      ...rest,
+      headers: { accept: 'application/json', ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...(rest.headers ?? {}) },
+      body: json !== undefined ? JSON.stringify(json) : rest.body,
+    })
+  } catch {
+    // Sem rede ou servidor fora do ar: o navegador devolveria "Failed to fetch"
+    // — texto cru de máquina indo para a tela de quem está estudando. Vira um
+    // ApiError como os outros, para todo o app tratar igual (e para o react-query
+    // continuar re-tentando do mesmo jeito).
+    throw new ApiError(0, 'Não conseguimos falar com o servidor agora. Verifique sua conexão e tente de novo.')
+  }
   if (!response.ok) {
-    let message = response.statusText
+    // Nada de "Internal Server Error" na tela: o corpo costuma trazer uma frase
+    // em português, e quando não traz, esta entra no lugar.
+    let message = 'Não conseguimos completar esta ação agora. Tente de novo.'
     let code: string | undefined
     try {
       const body = (await response.json()) as { error?: string; message?: string }

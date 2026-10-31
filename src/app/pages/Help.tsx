@@ -384,7 +384,7 @@ function TeacherHelp() {
             </>,
             <>
               A navegação vira <Opt>Painel</Opt>, <Opt>Turmas</Opt>, <Opt>Ajuda</Opt> e <Opt>Configurações</Opt> — conta de
-              professor não abre as abas de estudo (Cartões, Atividades, Prática…) e aluno não entra em
+              professor não abre as abas de estudo (Cartões, Atividades, Progresso…) e aluno não entra em
               <span className="whitespace-nowrap"> /professor</span>.
             </>,
             'Primeiro passo: criar a turma na aba Turmas — sem turma, o painel não tem quem acompanhar.',

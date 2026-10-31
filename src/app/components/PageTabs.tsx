@@ -10,7 +10,18 @@ export function usePageTab(tabs: PageTab[], param = 'tab') {
   const [search, setSearch] = useSearchParams()
   const raw = search.get(param)
   const tab = raw && tabs.some((t) => t.value === raw) ? raw : tabs[0].value
-  const setTab = (value: string) => setSearch(value === tabs[0].value ? {} : { [param]: value }, { replace: true })
+  // Merge no search existente, sem apagar os outros parâmetros: sem isso, uma
+  // aba interna (tarefas, ranking) derrubaria o ?secao= da página Progresso.
+  const setTab = (value: string) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (value === tabs[0].value) next.delete(param)
+        else next.set(param, value)
+        return next
+      },
+      { replace: true },
+    )
   return { tab, setTab }
 }
 

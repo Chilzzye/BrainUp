@@ -87,6 +87,8 @@ export function Match() {
       title={data.deck.title}
       progress={tiles.length ? matched.size / tiles.length : 0}
       onExit={() => navigate(`/decks/${id}`)}
+      // No fim, o Summary já oferece "Voltar ao baralho" (mesmo destino do Sair).
+      hideExit={done}
       right={<span className="text-[14px] font-semibold tabular-nums">{seconds}s</span>}
     >
       {done ? (

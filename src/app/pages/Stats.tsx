@@ -1,8 +1,11 @@
 import { motion } from 'motion/react'
 import { Check, Flame } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
+import { PageTabs } from '../components/PageTabs'
 import { Card, Skeleton } from '../components/ui'
+import { GoalsPage } from './Goals'
+import { RewardsPage } from './Rewards'
 import { useMe, useStats } from '../lib/api'
 import { cx } from '../lib/cx'
 import { relativeTime } from '../lib/format'
@@ -12,7 +15,41 @@ const GAME_LABEL: Record<string, string> = { memory: 'Memória', sequence: 'Sequ
 const SOURCE_LABEL: Record<string, string> = { emojis: 'Emojis', terms: 'Termos e significados', topic: 'Assunto à escolha' }
 const contentLabel = (source: string, topic: string) => (source === 'topic' && topic ? topic : SOURCE_LABEL[source] ?? source)
 
+/** Progresso é uma página só com as três abas antigas do menu — o resumo de
+ *  números, as Metas e as Conquistas. O seletor mora em `?secao=` para não
+ *  brigar com os `?tab=` internos de cada seção (tarefas, ranking…), e trocar
+ *  de seção limpa a aba interna da anterior. */
+const SECTIONS = [
+  { value: 'resumo', label: '📊 Resumo' },
+  { value: 'metas', label: '🎯 Metas' },
+  { value: 'conquistas', label: '🏆 Conquistas' },
+]
+
 export function StatsPage() {
+  const [search, setSearch] = useSearchParams()
+  const raw = search.get('secao')
+  const section = raw && SECTIONS.some((item) => item.value === raw) ? raw : SECTIONS[0].value
+  const setSection = (value: string) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('tab')
+        if (value === SECTIONS[0].value) next.delete('secao')
+        else next.set('secao', value)
+        return next
+      },
+      { replace: true },
+    )
+  return (
+    <div>
+      <PageTabs tabs={SECTIONS} value={section} onChange={setSection} />
+      {section === 'metas' ? <GoalsPage /> : section === 'conquistas' ? <RewardsPage /> : <StatsBody />}
+    </div>
+  )
+}
+
+/** O resumo de números (a aba "Resumo" de cima). */
+function StatsBody() {
   const { data, isLoading } = useStats()
   const { data: me } = useMe()
 

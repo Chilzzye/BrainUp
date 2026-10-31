@@ -568,7 +568,7 @@ export async function wipeUser(db: D1Database, files: R2Bucket | undefined, owne
 export const requireDb: MiddlewareHandler<AppContext> = async (c, next) => {
   const db = c.env.DB
   if (!db) {
-    return c.json({ error: 'database_missing', message: 'Nenhum banco de dados anexado ainda. Adicione o armazenamento D1 chamado DB e faça o deploy novamente.' }, 503)
+    return c.json({ error: 'database_missing', message: 'Os dados deste app ainda não estão prontos.' }, 503)
   }
   await ensureSchema(db)
   await resetAllAccountsOnce(db, c.env.FILES)

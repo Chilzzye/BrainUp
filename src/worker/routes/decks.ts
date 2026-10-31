@@ -337,7 +337,7 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif
 
 decks.put('/:id/cards/:cardId/image', async (c) => {
   const bucket = c.env.FILES
-  if (!bucket) return c.json({ error: 'storage_missing', message: 'Nenhum armazenamento de arquivos anexado ainda. Adicione o armazenamento R2 chamado FILES e faça o deploy novamente.' }, 503)
+  if (!bucket) return c.json({ error: 'storage_missing', message: 'As fotos dos cartões ainda não estão disponíveis.' }, 503)
   const db = c.get('db')
   const owner = c.get('user').sub
   const cardId = c.req.param('cardId')

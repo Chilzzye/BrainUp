@@ -792,7 +792,7 @@ account.post('/account/import', async (c) => {
   const payload = await c.req.json<{ format?: unknown; tables?: unknown }>().catch(() => null)
   const tables = payload?.tables
   if (!payload || payload.format !== BACKUP_FORMAT || typeof tables !== 'object' || tables === null || Array.isArray(tables)) {
-    return c.json({ error: 'bad_request', message: 'Arquivo de backup inválido.' }, 400)
+    return c.json({ error: 'bad_request', message: 'Este arquivo não é um backup do BrainUp.' }, 400)
   }
 
   // Valida TUDO antes de apagar qualquer linha: colunas que existem, valores
@@ -800,15 +800,17 @@ account.post('/account/import', async (c) => {
   const plan: BackupTables = {}
   for (const [name, rows] of Object.entries(tables as Record<string, unknown>)) {
     if (!USER_TABLES.includes(name) && !BACKUP_EXTRA_TABLES.includes(name)) {
-      return c.json({ error: 'bad_request', message: `Backup inválido: tabela "${name}" não existe.` }, 400)
+      // O nome da tabela vai só para o log: quem restaura não precisa dele.
+      console.error(`account: backup rejeitado (tabela desconhecida ${name})`)
+      return c.json({ error: 'bad_request', message: 'Este arquivo não é um backup do BrainUp.' }, 400)
     }
-    if (!Array.isArray(rows)) return c.json({ error: 'bad_request', message: 'Backup inválido.' }, 400)
+    if (!Array.isArray(rows)) return c.json({ error: 'bad_request', message: 'Este arquivo está com um formato que não entendi.' }, 400)
     const info = await db.prepare(`PRAGMA table_info(${name})`).all<{ name: string; notnull: number; dflt_value: unknown }>()
     const columns = new Map(info.results.map((col) => [col.name, col]))
     const cleaned: Record<string, unknown>[] = []
     for (const row of rows) {
       if (typeof row !== 'object' || row === null || Array.isArray(row)) {
-        return c.json({ error: 'bad_request', message: 'Backup inválido.' }, 400)
+        return c.json({ error: 'bad_request', message: 'Este arquivo está com um formato que não entendi.' }, 400)
       }
       const out: Record<string, unknown> = {}
       for (const [key, value] of Object.entries(row)) {
@@ -816,7 +818,8 @@ account.post('/account/import', async (c) => {
         if (!col) continue // coluna que não existe mais: ignorada
         const type = typeof value
         if (value !== null && type !== 'string' && type !== 'number' && type !== 'boolean') {
-          return c.json({ error: 'bad_request', message: `Backup inválido: valor inesperado em ${name}.${key}.` }, 400)
+          console.error(`account: backup rejeitado (valor inesperado em ${name}.${key})`)
+          return c.json({ error: 'bad_request', message: 'Este arquivo tem um dado em formato que não entendi.' }, 400)
         }
         out[key] = value
       }
@@ -827,7 +830,8 @@ account.post('/account/import', async (c) => {
       } else out.owner_sub = owner
       for (const col of columns.values()) {
         if (col.notnull && col.dflt_value === null && !(col.name in out)) {
-          return c.json({ error: 'bad_request', message: `Backup inválido: ${name}.${col.name} ausente.` }, 400)
+          console.error(`account: backup rejeitado (${name}.${col.name} ausente)`)
+          return c.json({ error: 'bad_request', message: 'Este backup está incompleto — não dá para restaurar.' }, 400)
         }
       }
       cleaned.push(out)

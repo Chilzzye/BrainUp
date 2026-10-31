@@ -194,7 +194,9 @@ export function RewardsPage() {
       </div>
 
       <h3 className="mt-6 text-[14px] font-semibold text-muted">Avatares</h3>
-      <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+      {/* 2 colunas no celular: com 3, a célula de 103px não cabe o botão
+          "Faltam N pts" (115px) e a linha estourava 4px a tela. */}
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
         {AVATARS.map((avatar) => {
           const price = avatar.price
           const has = price === 0 || owned.has(avatar.id)

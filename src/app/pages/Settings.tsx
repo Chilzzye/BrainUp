@@ -8,7 +8,7 @@ import { INTERESTS, SCHOOL_YEARS, THEMES, subjectsForYear, type ConsentRecord, t
 import { SCHOOL_OPTIONS } from '../../shared/schools'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, Select, useToast } from '../components/ui'
 import { addAccount, forgetAccount, isNativeApp, listAccounts, switchToAccount, type KnownAccount } from '../lib/accounts'
-import { api, useApiMutation, useMe, useMyClasses, useRewards } from '../lib/api'
+import { ApiError, api, useApiMutation, useMe, useMyClasses, useRewards } from '../lib/api'
 import { cx } from '../lib/cx'
 
 /** Which school year a Turma refers to: the exact label ("7º ano") or with
@@ -26,8 +26,10 @@ function yearIdForClassName(className: string): SchoolYear | null {
  *  account is entered (or a new one added) from the switcher panel. */
 const signInUrl = (returnTo: string) => `/auth/freebuff/signin?returnTo=${encodeURIComponent(returnTo)}&prompt=login`
 
-/** One provider row from GET /ai/providers — status only, never the keys. */
-type ProviderStatus = { id: 'primary' | 'groq'; configured: boolean; ok: boolean; status: number; ms: number; model: string; detail: string }
+// O painel "Status das IAs" saiu da interface: era informação de quem cuida
+// do app (modelo, latência, código de erro, segredo ausente) parada na tela de
+// quem estuda. O mesmo diagnóstico continua em GET /api/ai/providers, sem
+// sessão de admin nenhuma — é o que scripts/aiFailoverCheck.ts consulta.
 
 /** Corpo do arquivo de backup (GET /account/export). */
 type BackupPayload = { format: string; exportedAt?: number; tables: Record<string, unknown[]> }
@@ -130,7 +132,7 @@ export function Settings() {
       URL.revokeObjectURL(url)
       toast('Backup baixado')
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Não foi possível gerar o backup')
+      toast(error instanceof ApiError ? error.message : 'Não foi possível baixar o backup agora.')
     }
   }
 
@@ -157,11 +159,6 @@ export function Settings() {
       toast('Tema comprado com pontos')
       pickTheme.mutate(themeId)
     },
-  })
-  // "Status das IAs": teste manual de cada provedor (4 tokens por chamada).
-  const [aiTest, setAiTest] = useState<{ providers: ProviderStatus[] } | null>(null)
-  const testAi = useApiMutation(() => api<{ providers: ProviderStatus[] }>('/ai/providers'), [], {
-    onSuccess: (result) => setAiTest(result),
   })
   const pickAppearance = useApiMutation((appearance: string) => api('/me/appearance', { method: 'PUT', json: { appearance } }), ['me'])
   const saveAccess = useApiMutation(
@@ -248,7 +245,7 @@ export function Settings() {
             <Badge tone="warning">Usuário de desenvolvimento</Badge>
           )}
         </div>
-        {me.capabilities.auth === 'development' && <p className="mt-2 text-[12.5px] text-faint">O login com Freebuff ainda não está configurado. Execute o app com FREEBUFF_CLIENT_ID definido para usar contas reais.</p>}
+        {me.capabilities.auth === 'development' && <p className="mt-2 text-[12.5px] text-faint">Esta sessão é de desenvolvimento: o login com Freebuff ainda não foi configurado.</p>}
         {isTeacher && (
           <p className="mt-2 rounded-tile bg-accent-soft px-3 py-2 text-[12.5px] text-accent">
             Conta de professor{me.registry ? ` · registro ${me.registry}` : ''} — você usa o painel em /professor.
@@ -620,60 +617,6 @@ export function Settings() {
         </div>
       </section>
 
-      {isStudent && (
-      <section className="mt-8">
-        <h2 className="text-[14px] font-semibold">Status das IAs</h2>
-        <p className="mt-0.5 text-[12.5px] text-muted">
-          A Gemini é a principal e a Groq assume sozinha quando ela falha — o app responde desde que uma das duas esteja de pé.
-        </p>
-        <div className="mt-3 divide-y divide-line rounded-card bg-surface shadow-card">
-          {[
-            { key: 'primary', name: 'Gemini', role: 'principal' },
-            { key: 'groq', name: 'Groq', role: 'fallback' },
-          ].map((row) => {
-            const status = aiTest?.providers.find((p) => p.id === row.key)
-            return (
-              <div key={row.key} className="flex items-center gap-3 p-4">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] font-medium">
-                    {row.name} <span className="font-normal text-faint">· {row.role}</span>
-                  </span>
-                  <span className="block truncate text-[12.5px] text-muted">
-                    {status
-                      ? status.configured
-                        ? `Modelo ${status.model}${status.ok ? '' : status.detail ? ` — ${status.detail}` : ' — falhou'}`
-                        : 'Sem chave configurada em Sites → Segredos'
-                      : 'Toque em Testar agora para verificar cada provedor.'}
-                  </span>
-                </span>
-                {status && status.configured ? (
-                  status.ok ? (
-                    <span className="shrink-0 rounded-full bg-success-soft px-2.5 py-1 text-[12px] font-semibold text-success">
-                      Funciona · {status.ms} ms
-                    </span>
-                  ) : (
-                    <span className="shrink-0 rounded-full bg-danger-soft px-2.5 py-1 text-[12px] font-semibold text-danger">
-                      Erro {status.status || '—'}
-                    </span>
-                  )
-                ) : (
-                  <span className="shrink-0 rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold text-faint">Sem chave</span>
-                )}
-              </div>
-            )
-          })}
-          <div className="flex items-center justify-between gap-3 p-4">
-            <span className="text-[12.5px] text-muted">
-              {testAi.isError ? 'Não consegui testar agora — tente de novo.' : 'O teste faz uma chamadinha de 4 tokens em cada provedor.'}
-            </span>
-            <Button variant="primary" loading={testAi.isPending} onClick={() => testAi.mutate()}>
-              Testar agora
-            </Button>
-          </div>
-        </div>
-      </section>
-      )}
-
       <section className="mt-8">
         <h2 className="text-[14px] font-semibold">Dados</h2>
         <div className="mt-3 divide-y divide-line rounded-card bg-surface shadow-card">
@@ -861,7 +804,11 @@ export function Settings() {
                   <span className="block truncate text-[13.5px] font-medium">{account.name ?? 'Conta'}</span>
                   {account.email && <span className="block truncate text-[12px] text-muted">{account.email}</span>}
                 </span>
-                {isNativeApp() ? (
+                {/* No navegador o link de login de cada linha apontava para o
+                    MESMO destino do botão de baixo — dois botões iguais, e o da
+                    linha prometia entrar naquela conta quando na verdade abria o
+                    login do Freebuff. Só no app é que a troca é por partição. */}
+                {isNativeApp() && (
                   <button
                     type="button"
                     onClick={() => {
@@ -874,13 +821,6 @@ export function Settings() {
                   >
                     Entrar
                   </button>
-                ) : (
-                  <a
-                    href={signInUrl('/')}
-                    className="inline-flex h-8 shrink-0 items-center rounded-tile border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-muted transition-colors hover:border-accent hover:text-accent"
-                  >
-                    Entrar
-                  </a>
                 )}
                 <button
                   type="button"
@@ -916,7 +856,7 @@ export function Settings() {
                     className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-control bg-accent px-4 text-[13.5px] font-medium text-white transition-colors hover:opacity-90"
                   >
                     <Plus className="size-4" />
-                    Adicionar nova conta
+                    Entrar com outra conta
                   </a>
                 )}
       </Dialog>

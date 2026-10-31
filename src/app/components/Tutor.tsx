@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { GraduationCap, Send } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { sendChat, useInvalidate, type ChatMsg } from '../lib/api'
+import { ApiError, sendChat, useInvalidate, type ChatMsg } from '../lib/api'
 import { cx } from '../lib/cx'
 import { Button, Card, Spinner } from './ui'
 
@@ -48,7 +48,9 @@ export function Tutor({ subject, topic }: { subject: string; topic?: string }) {
       setMessages((prev) => [...prev, { from: 'bot', text: reply }])
       void invalidate('aiHistory')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não consegui responder. Tente de novo.')
+      // Só a mensagem do servidor: um erro de rede chega em inglês, cru de
+      // máquina ("Failed to fetch").
+      setError(e instanceof ApiError ? e.message : 'Não consegui responder agora. Tente de novo em instantes.')
     } finally {
       setPending(false)
     }

@@ -154,8 +154,11 @@ export function Deck() {
         )}
       </div>
       <ul className="mt-3 flex flex-col gap-2">
+        {/* Empilhado no celular: as 3 colunas de desktop não cabem em 373px
+            (a linha de stats sozinha tem ~284px e a página rolar 231px para a
+            direita); acima de sm o grid de 3 colunas volta. */}
         {cards.map((card, i) => (
-          <li key={card.id} className="group grid grid-cols-[1fr_1fr_auto] items-center gap-4 rounded-card bg-surface px-5 py-3.5 shadow-card">
+          <li key={card.id} className="group flex flex-col items-stretch gap-3 rounded-card bg-surface px-5 py-3.5 shadow-card sm:grid sm:grid-cols-[1fr_1fr_auto] sm:items-center sm:gap-4">
             <div className="flex items-start gap-4">
               <span className="w-6 shrink-0 pt-0.5 text-[12px] tabular-nums text-faint">{i + 1}</span>
               <div className="min-w-0">
@@ -163,8 +166,8 @@ export function Deck() {
                 {card.hasImage && <img src={`/api/decks/${deck.id}/cards/${card.id}/image`} alt="" className="mt-2 h-20 w-28 rounded-[12px] object-cover" />}
               </div>
             </div>
-            <p className="border-l border-line pl-4 text-[14.5px] leading-snug text-muted">{card.definition}</p>
-            <div className="flex items-center gap-3">
+            <p className="border-t border-line pt-3 text-[14.5px] leading-snug text-muted sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">{card.definition}</p>
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 {me?.capabilities.files && (
                   <button

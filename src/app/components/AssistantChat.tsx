@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { BRAND } from '../../shared/types'
 import { relativeTime } from '../lib/format'
-import { sendChat, useChatHistory, useInvalidate, useMe, type ChatMsg } from '../lib/api'
+import { ApiError, sendChat, useChatHistory, useInvalidate, useMe, type ChatMsg } from '../lib/api'
 import { cx } from '../lib/cx'
 import { Button, Card, Spinner } from './ui'
 
@@ -46,7 +46,9 @@ export function AssistantChat() {
       setMessages((prev) => [...prev, { from: 'bot', text: reply }])
       void invalidate('aiHistory')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não consegui responder. Tente de novo.')
+      // Só a mensagem do servidor vai para a bolha: um erro de rede chega em
+      // inglês, cru de máquina ("Failed to fetch").
+      setError(e instanceof ApiError ? e.message : 'Não consegui responder agora. Tente de novo em instantes.')
     } finally {
       setPending(false)
     }

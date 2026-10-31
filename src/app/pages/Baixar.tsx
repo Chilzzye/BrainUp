@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Download, Monitor, ShieldAlert } from 'lucide-react'
+import { Download, Monitor, ShieldAlert, Smartphone } from 'lucide-react'
 import { motion } from 'motion/react'
 
 import { Logo } from '../components/Shell'
@@ -103,6 +103,58 @@ export function Baixar({ standalone = false }: { standalone?: boolean }) {
           <span className="text-accent">•</span> O app não pede câmera, microfone nem localização.
         </li>
       </ul>
+
+      {/* APK por fora da Play Store: mesmo motivo do SmartScreen no Windows —
+          o app é novo e não passou pela vitrine. Dizer isso aqui evita o desistir. */}
+      <div className="mt-6 rounded-card border border-line bg-surface p-4 shadow-card">
+        <div className="flex items-center gap-3">
+          <div className="grid size-12 place-items-center rounded-card bg-accent-soft text-accent">
+            <Smartphone className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-[16px] font-bold tracking-tight">BrainUp no celular</h2>
+            <p className="text-[12.5px] text-muted">APK direto, sem Play Store — e sem custo.</p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <a href="/BrainUp.apk" download className={downloadButton}>
+            <Download className="size-4" />
+            Baixar BrainUp.apk
+          </a>
+          <span className="text-[12.5px] text-faint">Android · instalação direta</span>
+        </div>
+
+        <ol className="mt-4 space-y-1.5 text-[13px] text-muted">
+          <li>
+            1. Baixe o <code className="rounded bg-surface-2 px-1">BrainUp.apk</code> — se o Android avisar que o
+            arquivo “pode ser prejudicial”, é só o aviso de sempre de apk vindo fora da loja.
+          </li>
+          <li>
+            2. Toque em <span className="font-medium text-ink">Instalar</span> e permita “instalar de apps
+            desconhecidas” quando o celular perguntar (dá para desligar isso depois).
+          </li>
+          <li>
+            3. Pronto: o ícone do BrainUp fica na tela. As atualizações do app chegam sozinhas, pelo site.
+          </li>
+        </ol>
+
+        <div className="mt-4 rounded-tile border border-warning/40 bg-warning-soft px-3 py-2.5">
+          <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-warning">
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <span>
+              O Android pode mostrar <span className="font-semibold">“app não verificado”</span> — é o mesmo aviso
+              do Windows: o APK é novo e está fora da Play Store. Não é vírus.
+            </span>
+          </p>
+        </div>
+
+        <p className="mt-4 text-[12.5px] leading-relaxed text-muted">
+          <span className="font-medium text-ink">iPhone?</span> Não precisa de APK: abra o site no Safari →{' '}
+          <span className="font-medium">Compartilhar</span> → <span className="font-medium">Adicionar à Tela de
+          Início</span>.
+        </p>
+      </div>
     </>
   )
 

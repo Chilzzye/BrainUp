@@ -51,15 +51,33 @@ export function Simulado() {
   const [draftTopic, setDraftTopic] = useState(fromUrl.topic)
   const [mode, setMode] = useState<'day' | 'errors'>(search.get('focus') === 'errors' ? 'errors' : 'day')
 
-  /** Sai do foco "meus erros" e tira o parâmetro da URL (mantém a aba). */
+  /** Sai do foco "meus erros" e tira o parâmetro da URL (mantém a aba). O
+   *  merge é obrigatório: substituir a query apagaria o ?secao= da página
+   *  Atividades e jogaria o aluno de volta para o desafio. */
   function dropErrorsParam() {
-    if (search.get('focus')) setSearch({ tab: 'simulado' }, { replace: true })
+    if (!search.get('focus')) return
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('focus')
+        return next
+      },
+      { replace: true },
+    )
   }
 
   /** Entra no simulado dos erros pelo próprio painel (mesmo rastro na URL). */
   function enterErrors() {
     setMode('errors')
-    setSearch({ tab: 'simulado', focus: 'errors' }, { replace: true })
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('tab', 'simulado')
+        next.set('focus', 'errors')
+        return next
+      },
+      { replace: true },
+    )
     resetExam()
   }
 

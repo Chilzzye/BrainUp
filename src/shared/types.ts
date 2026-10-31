@@ -411,7 +411,7 @@ export interface SubjectProgress {
   topics: TopicProgress[]
 }
 
-/** Mapa de progresso por tópico (aba Trilha), matéria por matéria. */
+/** Mapa de progresso por tópico (seção Trilha de Atividades), matéria por matéria. */
 export interface StudyProgress {
   year: SchoolYear | null
   subjects: SubjectProgress[]

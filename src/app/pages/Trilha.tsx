@@ -51,7 +51,11 @@ export function Trilha() {
     const params = new URLSearchParams()
     if (subject) params.set('subject', subject)
     if (target === 'mock' && topic) params.set('topic', topic)
-    navigate(`${target === 'challenge' ? '/atividades' : '/pratica'}?${params.toString()}`)
+    // O desafio continua em /atividades (seção padrão); o simulado vai para a
+    // seção Prática da mesma página, com o foco na query.
+    const path = target === 'challenge' ? '/atividades' : '/atividades?secao=pratica'
+    const query = params.toString()
+    navigate(query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path)
   }
 
   if (query.isLoading) {

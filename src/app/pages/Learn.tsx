@@ -91,6 +91,8 @@ export function Learn() {
       title={data.deck.title}
       progress={questions.length ? index / questions.length : 0}
       onExit={() => navigate(`/decks/${id}`)}
+      // No fim, o Summary já oferece "Voltar ao baralho" (mesmo destino do Sair).
+      hideExit={done}
       right={!done && <span className="text-[13px] tabular-nums text-muted">{score} corretas</span>}
     >
       {done ? (

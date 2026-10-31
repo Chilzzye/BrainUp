@@ -67,6 +67,8 @@ export function Flashcards() {
       title={data.deck.title}
       progress={order.length ? Math.min(1, index / order.length) : 0}
       onExit={() => navigate(`/decks/${id}`)}
+      // No fim, o Summary já oferece "Voltar ao baralho" (mesmo destino do Sair).
+      hideExit={done}
       right={!done && <span className="text-[13px] tabular-nums text-muted">{Math.min(index + 1, order.length)} de {order.length}</span>}
     >
       {done ? (

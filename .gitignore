@@ -12,3 +12,10 @@ tmp-*
 
 # Segredo do upload do app de desktop (nunca versionar)
 app-build.token
+
+# Ferramenta de build do APK Android (JDK portátil, SDK, projeto TWA e o
+# keystore de assinatura — o keystore precisa de backup manual, ver HANDOFF)
+tools/
+
+# Artefato do APK servido na página (gerado pelo build do Bubblewrap)
+public/BrainUp.apk

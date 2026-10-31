@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { ArrowRight, Medal, PenLine, ClipboardList, ListTodo } from 'lucide-react'
 import { Link } from 'react-router'
@@ -91,6 +92,64 @@ function hueFor(text: string): number {
   return h
 }
 
+/** Evento do Chrome que permite instalar o PWA (não existe no tipo padrão do
+ *  TS; o iOS Safari não dispara — lá o caminho continua o menu do navegador). */
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+/** Botão "Instalar app": renderiza só quando o navegador oferece a
+ *  instalação, e some depois que o aluno aceita ou recusa (a recusa fica
+ *  gravada para não perturar de novo). */
+function InstallApp() {
+  const [evt, setEvt] = useState<InstallPromptEvent | null>(null)
+  const [hidden, setHidden] = useState(() => localStorage.getItem('brainup-install-dismissed') === '1')
+  useEffect(() => {
+    if (hidden) return
+    const onPrompt = (e: Event) => {
+      e.preventDefault()
+      setEvt(e as InstallPromptEvent)
+    }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt)
+  }, [hidden])
+  if (hidden || !evt) return null
+  return (
+    <div className="mt-4 flex items-center gap-3 rounded-card border border-accent/30 bg-accent-soft px-4 py-3">
+      <span className="text-[20px]" aria-hidden>
+        📲
+      </span>
+      <span className="min-w-0 flex-1 text-[13px] leading-snug">
+        <b className="font-semibold">Instalar o BrainUp</b> — abre como app no seu celular, sem barra do navegador.
+      </span>
+      <button
+        type="button"
+        className="shrink-0 rounded-control bg-accent px-3.5 py-2 text-[13px] font-semibold text-white"
+        onClick={async () => {
+          await evt.prompt()
+          const { outcome } = await evt.userChoice
+          if (outcome !== 'accepted') localStorage.setItem('brainup-install-dismissed', '1')
+          setEvt(null)
+        }}
+      >
+        Instalar
+      </button>
+      <button
+        type="button"
+        aria-label="Dispensar"
+        className="shrink-0 text-faint"
+        onClick={() => {
+          localStorage.setItem('brainup-install-dismissed', '1')
+          setHidden(true)
+        }}
+      >
+        ✕
+      </button>
+    </div>
+  )
+}
+
 /** The student dashboard: greeting, study plan, resume, assistant and recommendations. */
 export function Home() {
   const { data: me } = useMe()
@@ -122,6 +181,8 @@ export function Home() {
         Olá, {first ?? 'aluno'}! <span aria-hidden>👋</span>
       </h1>
       <p className="mt-1 text-[14.5px] text-muted">Pronto para aprender algo novo hoje?</p>
+
+      <InstallApp />
 
       <QuickLinks />
 
@@ -230,7 +291,7 @@ export function Home() {
               <p className="text-[12px] font-medium text-faint">Metas em andamento</p>
               <p className="mt-1 text-[13.5px]">
                 {openGoals > 0 ? `${openGoals} em aberto` : 'Nenhuma meta em aberto'}{' '}
-                <Link to="/metas" className="font-medium text-accent">
+                <Link to="/stats?secao=metas" className="font-medium text-accent">
                   Ver metas
                 </Link>
               </p>

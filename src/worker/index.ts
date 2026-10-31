@@ -39,6 +39,27 @@ app.get('/api/auth/status', async (c) => {
 })
 app.get('/api/health', (c) => c.json({ ok: true }))
 
+// Digital Asset Links do app Android (TWA). O uploader da plataforma recusa
+// arquivos ocultos (o postbuild até apaga o dist/.well-known), então o
+// /.well-known/assetlinks.json nasce aqui: é o que faz o Android reconhecer o
+// APK como “dono” do site e esconder a barra de endereço. O fingerprint é do
+// keystore de assinatura (alias brainup) — trocar a chave exige trocar aqui.
+app.get('/.well-known/assetlinks.json', (c) => {
+  c.header('Cache-Control', 'public, max-age=3600')
+  return c.json([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: 'page.freebuff.brainup',
+        sha256_cert_fingerprints: [
+          'A3:DF:71:4D:62:AA:FD:B6:64:5E:58:00:9E:0F:82:43:C9:12:9F:A2:43:68:03:F6:74:77:C4:C7:D0:4D:01:1D',
+        ],
+      },
+    },
+  ])
+})
+
 // Autorização de conta de professor: o link clicável que vem no e-mail, por
 // isso público (sem sessão) e protegido pelo token de uso único. Fica fora do
 // router autenticado de propósito — quem clica não tem sessão aberta.

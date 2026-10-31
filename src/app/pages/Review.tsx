@@ -99,8 +99,10 @@ export function Review() {
   }
 
   if (!isLoading && cards.length === 0) {
+    // O corpo já tem "Ir para Cartões", o mesmo destino do Sair do topo: um
+    // botão só para esta saída (StudyFrame.hideExit).
     return (
-      <StudyFrame title="Revisão de hoje" progress={0} onExit={() => navigate('/cartoes')}>
+      <StudyFrame title="Revisão de hoje" progress={0} onExit={() => navigate('/cartoes')} hideExit>
         <div className="mx-auto flex w-full max-w-[460px] flex-1 flex-col items-center justify-center text-center">
           <p className="text-[44px]">🎉</p>
           <h1 className="mt-4 text-[26px] font-bold tracking-tight">Nada para revisar hoje</h1>
@@ -121,8 +123,10 @@ export function Review() {
   if (done) {
     const accuracy = answers.length ? Math.round((known / answers.length) * 100) : 0
     const minutes = Math.max(1, Math.round((Date.now() - startedAt) / 60_000))
+    // O corpo já tem "Voltar a Cartões" (mesmo destino do Sair) e "Revisar de
+    // novo": dois botões de saída aqui, o do topo só repetiria um deles.
     return (
-      <StudyFrame title="Revisão de hoje" progress={1} onExit={() => navigate('/cartoes')}>
+      <StudyFrame title="Revisão de hoje" progress={1} onExit={() => navigate('/cartoes')} hideExit>
         <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col items-center justify-center text-center">
           <h1 className="text-[28px] font-bold tracking-[-0.02em]">
             {accuracy === 100 ? 'Rodada perfeita' : accuracy >= 80 ? 'Muito bem' : accuracy >= 50 ? 'Quase lá' : 'Continue assim'}

@@ -1,4 +1,4 @@
-import { ChartColumn, ClipboardList, CircleHelp, Ellipsis, Flame, Gamepad2, HeartHandshake, House, Layers, ListChecks, Map as MapIcon, Settings, School, Star, Target, Trophy, Users } from 'lucide-react'
+import { ChartColumn, CircleHelp, Ellipsis, Flame, Gamepad2, HeartHandshake, House, Layers, ListChecks, Settings, School, Star, Users } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
@@ -21,11 +21,7 @@ const navItems = [
   { to: '/cartoes', label: 'Cartões', icon: Layers, end: false },
   { to: '/atividades', label: 'Atividades', icon: ListChecks, end: false },
   { to: '/brincar', label: 'Brincar', icon: Gamepad2, end: false },
-  { to: '/pratica', label: 'Prática', icon: ClipboardList, end: false },
-  { to: '/metas', label: 'Metas', icon: Target, end: false },
-  { to: '/conquistas', label: 'Conquistas', icon: Trophy, end: false },
   { to: '/stats', label: 'Progresso', icon: ChartColumn, end: false },
-  { to: '/trilha', label: 'Trilha', icon: MapIcon, end: false },
   { to: '/familia', label: 'Família', icon: HeartHandshake, end: false },
   { to: '/ajuda', label: 'Ajuda', icon: CircleHelp, end: false },
   { to: '/settings', label: 'Configurações', icon: Settings, end: false },
@@ -54,6 +50,9 @@ export function Shell() {
   const items = me?.role === 'teacher' ? teacherNavItems : me?.role === 'family' ? familyNavItems : navItems
   const primaryNav = items.slice(0, 4)
   const secondaryNav = items.slice(4)
+  // Só o aluno tem o que esconder na barra; professor (4) e responsável (3)
+  // cabem todos fixos e nem ganham o botão "Mais".
+  const hasMore = secondaryNav.length > 0
   const avatarEmoji = AVATARS.find((a) => a.id === rewards?.avatar)?.emoji
   const [moreOpen, setMoreOpen] = useState(false)
   const { pathname } = useLocation()
@@ -90,7 +89,7 @@ export function Shell() {
             </Link>
           )}
           {rewards && (
-            <Link to="/conquistas" className="mb-2 inline-flex h-8 items-center gap-1.5 rounded-tile bg-white/5 px-3 text-[12.5px] font-semibold text-[#f5c542]">
+            <Link to="/stats?secao=conquistas" className="mb-2 inline-flex h-8 items-center gap-1.5 rounded-tile bg-white/5 px-3 text-[12.5px] font-semibold text-[#f5c542]">
               <Star className="size-3.5 fill-current" />
               {rewards.points} {rewards.points === 1 ? 'ponto' : 'pontos'}
             </Link>
@@ -124,7 +123,7 @@ export function Shell() {
               </Link>
             )}
             {rewards && (
-              <Link to="/conquistas" className="inline-flex h-9 items-center gap-1.5 rounded-control bg-accent-soft px-3 text-[13.5px] font-semibold text-accent">
+              <Link to="/stats?secao=conquistas" className="inline-flex h-9 items-center gap-1.5 rounded-control bg-accent-soft px-3 text-[13.5px] font-semibold text-accent">
                 <Star className="size-4 fill-current" />
                 {rewards.points}
               </Link>
@@ -152,28 +151,40 @@ export function Shell() {
       </div>
 
       {/* Bottom nav (mobile/tablet): 4 fixed tabs + "Mais", whose sheet opens upward. */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-bg/90 p-1.5 backdrop-blur-xl lg:hidden">
+      <nav
+        className={cx(
+          'fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-bg/90 p-1.5 backdrop-blur-xl lg:hidden',
+          hasMore ? 'grid-cols-5' : items.length >= 4 ? 'grid-cols-4' : 'grid-cols-3',
+        )}
+      >
         {primaryNav.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(bottomLink, isActive ? 'bg-surface text-accent shadow-card' : 'text-muted')}>
             <Icon className="size-4" />
-            <span className="truncate">{label}</span>
+            {/* w-full: sem ele o span vira max-content na coluna do flex e o
+                truncate nunca corta — o label vaza para fora da célula e a
+                tela corta o começo ("Acompanhamento" → "companhamento"). */}
+            <span className="w-full truncate text-center">{label}</span>
           </NavLink>
         ))}
-        <button
-          type="button"
-          onClick={() => setMoreOpen(true)}
-          aria-expanded={moreOpen}
-          className={cx(bottomLink, moreActive ? 'bg-surface text-accent shadow-card' : 'text-muted')}
-        >
-          <Ellipsis className="size-4" />
-          <span>Mais</span>
-        </button>
+        {hasMore && (
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            aria-expanded={moreOpen}
+            className={cx(bottomLink, moreActive ? 'bg-surface text-accent shadow-card' : 'text-muted')}
+          >
+            <Ellipsis className="size-4" />
+            <span>Mais</span>
+          </button>
+        )}
       </nav>
 
-      {/* All tabs in a sheet that rises from the bottom bar. */}
-      <Dialog open={moreOpen} onClose={() => setMoreOpen(false)} title="Todas as abas" width={560}>
-        <div className="grid grid-cols-2 gap-1.5 landscape:grid-cols-3">
-          {items.map(({ to, label, icon: Icon, end }) => (
+      {/* Só o que NÃO está fixo na barra: repetir aqui os itens já visíveis é
+          o que fazia o menu parecer uma lista interminável. */}
+      {hasMore && (
+        <Dialog open={moreOpen} onClose={() => setMoreOpen(false)} title="Mais abas" width={560}>
+          <div className="grid grid-cols-2 gap-1.5 landscape:grid-cols-3">
+            {secondaryNav.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -189,22 +200,44 @@ export function Shell() {
               <Icon className="size-4 shrink-0" />
               <span className="min-w-0 truncate">{label}</span>
             </NavLink>
-          ))}
-        </div>
-      </Dialog>
+            ))}
+          </div>
+        </Dialog>
+      )}
     </div>
   )
 }
 
-/** Full-screen frame for study modes: a slim header with a way out. */
-export function StudyFrame({ title, progress, onExit, children, right }: { title: string; progress?: number; onExit: () => void; children: React.ReactNode; right?: React.ReactNode }) {
+/** Full-screen frame for study modes: a slim header with a way out.
+ *  `hideExit` some o "Sair" quando o corpo da tela já oferece a mesma saída —
+ *  dois botões para o mesmo lugar na mesma tela é repetição (fim da sessão e
+ *  os estados da revisão). O espaço fica reservado para o título não pular. */
+export function StudyFrame({
+  title,
+  progress,
+  onExit,
+  children,
+  right,
+  hideExit,
+}: {
+  title: string
+  progress?: number
+  onExit: () => void
+  children: React.ReactNode
+  right?: React.ReactNode
+  hideExit?: boolean
+}) {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[920px] items-center gap-4 px-5 sm:px-8">
-          <button type="button" onClick={onExit} className="inline-flex h-9 items-center rounded-control px-3 text-[14px] font-medium text-muted transition-colors hover:bg-surface hover:text-fg">
-            Sair
-          </button>
+          {hideExit ? (
+            <span aria-hidden className="block min-w-[64px]" />
+          ) : (
+            <button type="button" onClick={onExit} className="inline-flex h-9 items-center rounded-control px-3 text-[14px] font-medium text-muted transition-colors hover:bg-surface hover:text-fg">
+              Sair
+            </button>
+          )}
           <p className="min-w-0 flex-1 truncate text-center text-[14px] font-medium">{title}</p>
           <div className="flex min-w-[64px] justify-end">{right}</div>
         </div>

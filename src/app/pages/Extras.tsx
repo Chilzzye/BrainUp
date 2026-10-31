@@ -411,7 +411,8 @@ export function ExtraPlayer({ kind, onBack }: { kind: ExtraActivityKind; onBack:
         <div className="mt-4 rounded-[28px] bg-surface p-8 text-center shadow-float">
           <p className="text-[14.5px] text-danger">{query.error instanceof ApiError ? query.error.message : 'Não consegui carregar a atividade.'}</p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button onClick={onBack}>Voltar</Button>
+            {/* Sem "Voltar" aqui: ele já fica no topo desta mesma tela — dois
+                botões com a mesma ação na mesma dobra é só ruído. */}
             <Button variant="primary" onClick={() => query.refetch()}>
               <RotateCcw />
               Tentar de novo

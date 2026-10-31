@@ -4,15 +4,51 @@ import { Camera, Check, PartyPopper, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
+import { PageTabs } from '../components/PageTabs'
 import { Button, Card, Field, Select, Spinner } from '../components/ui'
 import { api, ApiError, useMe, useMistakes } from '../lib/api'
 import { cx } from '../lib/cx'
 import { ExtraPlayer, ExtraSection } from './Extras'
 import type { ActivityDay, ExtraActivityKind } from '../../shared/types'
 import { subjectsForYear } from '../../shared/types'
+import { Pratica } from './Pratica'
+import { Trilha } from './Trilha'
+
+/** Atividades é o porto de estudo do aluno, com três seções: o desafio do dia
+ *  (o conteúdo original desta página), o mapa da Trilha e a Prática (simulado +
+ *  redação). Mesmo padrão do Progresso: seletor em ?secao=, abas internas em
+ *  ?tab= — e a matéria escolhida (?subject) viaja junto para os dois lados. */
+const SECTIONS = [
+  { value: 'desafio', label: '🎯 Desafio' },
+  { value: 'trilha', label: '🗺️ Trilha' },
+  { value: 'pratica', label: '📝 Prática' },
+]
+
+export function ActivitiesPage() {
+  const [search, setSearch] = useSearchParams()
+  const raw = search.get('secao')
+  const section = raw && SECTIONS.some((item) => item.value === raw) ? raw : SECTIONS[0].value
+  const setSection = (value: string) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('tab')
+        if (value === SECTIONS[0].value) next.delete('secao')
+        else next.set('secao', value)
+        return next
+      },
+      { replace: true },
+    )
+  return (
+    <div>
+      <PageTabs tabs={SECTIONS} value={section} onChange={setSection} />
+      {section === 'trilha' ? <Trilha /> : section === 'pratica' ? <Pratica /> : <ActivitiesBody />}
+    </div>
+  )
+}
 
 /** The daily challenge: 8 AI-generated questions, Duolingo style. */
-export function ActivitiesPage() {
+function ActivitiesBody() {
   const client = useQueryClient()
   const { data: me } = useMe()
   // Matéria escolhida: cada foco tem o seu conjunto por dia (cache no servidor).
@@ -43,7 +79,7 @@ export function ActivitiesPage() {
   async function saveScore(finalCorrect: number) {
     setSaving(true)
     try {
-      // Por questão (matéria/tópico/acerto): alimenta o mapa da aba Trilha.
+      // Por questão (matéria/tópico/acerto): alimenta o mapa da Trilha.
       // Nas erradas vai também enunciado, alternativas, o que ele marcou e a
       // resposta certa — é isso que o caderno de erros guarda no servidor.
       const items = questions.map((q, i) => ({
@@ -326,7 +362,7 @@ function MistakesSection() {
           </p>
         </div>
         <Link
-          to="/pratica?tab=simulado&focus=errors"
+          to="/atividades?secao=pratica&tab=simulado&focus=errors"
           className="inline-flex h-9 shrink-0 items-center rounded-control bg-accent px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
         >
           Praticar estes erros

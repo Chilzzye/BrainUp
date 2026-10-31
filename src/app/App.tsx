@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
 import { useEffect, lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 
 import { THEMES } from '../shared/types'
 
@@ -29,18 +29,14 @@ const Familia = lazy(() => import('./pages/Familia').then((m) => ({ default: m.F
 const Flashcards = lazy(() => import('./pages/Flashcards').then((m) => ({ default: m.Flashcards })))
 const Gabarito = lazy(() => import('./pages/Gabarito').then((m) => ({ default: m.Gabarito })))
 const Review = lazy(() => import('./pages/Review').then((m) => ({ default: m.Review })))
-const GoalsPage = lazy(() => import('./pages/Goals').then((m) => ({ default: m.GoalsPage })))
 const Help = lazy(() => import('./pages/Help').then((m) => ({ default: m.Help })))
 const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })))
 const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn })))
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
 const Match = lazy(() => import('./pages/Match').then((m) => ({ default: m.Match })))
 const PlayPage = lazy(() => import('./pages/Play').then((m) => ({ default: m.PlayPage })))
-const Pratica = lazy(() => import('./pages/Pratica').then((m) => ({ default: m.Pratica })))
-const RewardsPage = lazy(() => import('./pages/Rewards').then((m) => ({ default: m.RewardsPage })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 const StatsPage = lazy(() => import('./pages/Stats').then((m) => ({ default: m.StatsPage })))
-const Trilha = lazy(() => import('./pages/Trilha').then((m) => ({ default: m.Trilha })))
 const Onboarding = lazy(() => import('./pages/Onboarding').then((m) => ({ default: m.Onboarding })))
 const TeacherHome = lazy(() => import('./pages/Teacher').then((m) => ({ default: m.TeacherHome })))
 const TeacherClasses = lazy(() => import('./pages/Teacher').then((m) => ({ default: m.TeacherClasses })))
@@ -82,6 +78,16 @@ function useAccessibility(textSize: string | undefined, easyRead: boolean | unde
   }, [textSize, easyRead, highContrast])
 }
 
+/** Rotas antigas absorvidas por outra página: caem na seção certa mantendo o
+ *  restante da query (?tab=, ?subject=…) que o link antigo trazia. */
+function ToSection({ to, section }: { to: string; section: string }) {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  params.delete('secao')
+  params.set('secao', section)
+  return <Navigate to={`${to}?${params.toString()}`} replace />
+}
+
 function Gate() {
   const me = useMe()
   useTheme(me.data?.themeId, me.data?.appearance)
@@ -110,7 +116,13 @@ function Gate() {
     if (path === '/baixar') return <Baixar standalone />
     return <SignIn />
   }
-  if (me.error) return <SetupNeeded message={me.error.message} />
+  // Um erro de rede chega como Error comum ("Failed to fetch") — texto cru de
+  // máquina não vai para a tela de quem abriu o app.
+  if (me.error) {
+    const message =
+      me.error instanceof ApiError ? me.error.message : 'Não conseguimos carregar seus dados. Verifique sua conexão e tente de novo.'
+    return <SetupNeeded message={message} />
+  }
   // The welcome chat runs once, before the main interface.
   if (!me.data?.onboarded) return <Onboarding />
   // Conta de professor criada e ainda esperando a autorização por e-mail:
@@ -141,22 +153,9 @@ function Gate() {
               <Route path="settings" element={<Settings />} />
               <Route path="ajuda" element={<Help />} />
               <Route path="sobre" element={<About />} />
-              <Route path="cartoes" element={<Navigate to="/" replace />} />
-              <Route path="atividades" element={<Navigate to="/" replace />} />
-              <Route path="livros" element={<Navigate to="/" replace />} />
-              <Route path="metas" element={<Navigate to="/" replace />} />
-              <Route path="conquistas" element={<Navigate to="/" replace />} />
-              <Route path="brincar" element={<Navigate to="/" replace />} />
-              <Route path="pratica" element={<Navigate to="/" replace />} />
-              <Route path="simulado" element={<Navigate to="/" replace />} />
-              <Route path="redacao" element={<Navigate to="/" replace />} />
-              <Route path="ranking" element={<Navigate to="/" replace />} />
-              <Route path="tarefas" element={<Navigate to="/" replace />} />
-              <Route path="trilha" element={<Navigate to="/" replace />} />
-              <Route path="gabarito" element={<Navigate to="/" replace />} />
-              <Route path="familia" element={<Navigate to="/" replace />} />
-              <Route path="revisar" element={<Navigate to="/" replace />} />
-              <Route path="decks/:id" element={<Navigate to="/" replace />} />
+              {/* Todo o resto do app (cartões, atividades, simulado, família…
+                  é área do aluno) cai no catch-all "*" lá embaixo, que já manda
+                  para "/" — repetir aqui cada caminho só duplicava a entrada. */}
             </>
           ) : (
             <>
@@ -164,11 +163,9 @@ function Gate() {
               <Route path="cartoes" element={<Library />} />
               <Route path="atividades" element={<ActivitiesPage />} />
               <Route path="decks/:id" element={<Deck />} />
-              <Route path="metas" element={<GoalsPage />} />
-              <Route path="conquistas" element={<RewardsPage />} />
               <Route path="stats" element={<StatsPage />} />
-              {/* Mapa de progresso por tópico. */}
-              <Route path="trilha" element={<Trilha />} />
+              {/* Mapa de progresso por tópico: virou seção de Atividades. */}
+              <Route path="trilha" element={<ToSection to="/atividades" section="trilha" />} />
               {/* Correção por foto do cartão de resposta. */}
               <Route path="gabarito" element={<Gabarito />} />
               {/* Boletim da semana para o responsável acompanhar. */}
@@ -176,13 +173,15 @@ function Gate() {
               {/* Fila única: cartões vencidos de todos os baralhos. */}
               <Route path="revisar" element={<Review />} />
               <Route path="brincar" element={<PlayPage />} />
-              <Route path="pratica" element={<Pratica />} />
-              {/* Abas antigas viram segmentos das páginas que as absorveram. */}
-              <Route path="simulado" element={<Navigate to="/pratica" replace />} />
-              <Route path="redacao" element={<Navigate to="/pratica?tab=redacao" replace />} />
-              <Route path="ranking" element={<Navigate to="/conquistas?tab=ranking" replace />} />
-              <Route path="tarefas" element={<Navigate to="/metas?tab=tarefas" replace />} />
+              <Route path="pratica" element={<ToSection to="/atividades" section="pratica" />} />
+              {/* Abas antigas viram seções das páginas que as absorveram. */}
+              <Route path="simulado" element={<Navigate to="/atividades?secao=pratica" replace />} />
+              <Route path="redacao" element={<Navigate to="/atividades?secao=pratica&tab=redacao" replace />} />
+              <Route path="ranking" element={<Navigate to="/stats?secao=conquistas&tab=ranking" replace />} />
+              <Route path="tarefas" element={<Navigate to="/stats?secao=metas&tab=tarefas" replace />} />
               <Route path="livros" element={<Navigate to="/cartoes?tab=livros" replace />} />
+              <Route path="metas" element={<ToSection to="/stats" section="metas" />} />
+              <Route path="conquistas" element={<ToSection to="/stats" section="conquistas" />} />
               {/* O painel do professor é área separada: aluno não entra. */}
               <Route path="professor/*" element={<Navigate to="/" replace />} />
             </>

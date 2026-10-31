@@ -53,11 +53,17 @@ type ChatMessage = { role?: unknown; content?: unknown }
 const CHAT_HISTORY = 12
 
 /** The Portuguese message the UI shows, carrying the provider's real reason. */
+/** Texto que o ALUNO vê quando a IA falha: sem status HTTP, sem o que o
+ *  provedor devolveu e sem o caminho do painel — nada disso ajuda quem está
+ *  estudando. O detalhe técnico continua no log do Worker, para quem cuida do
+ *  app achar a causa (o diagnóstico por provedor é GET /ai/providers). */
 export function providerMessage(result: Extract<ProviderResult, { ok: false }>): string {
-  if (result.status === 0) return 'Não consegui alcançar o provedor de IA (3 tentativas sem resposta). Tente novamente em instantes.'
-  const detail = result.detail ? `: ${result.detail.replace(/\.*$/, '')}` : ''
-  const hint = RETRYABLE.has(result.status) ? ' Tente novamente em instantes.' : ' Verifique a chave e o provedor em Sites → Segredos.'
-  return `O provedor de IA recusou a chamada (erro ${result.status}${detail}).${hint}`
+  console.error(`ai: provedor falhou (status ${result.status}) ${result.detail}`.trim())
+  if (result.status === 0) return 'A IA não respondeu agora. Tente de novo em instantes.'
+  if (RETRYABLE.has(result.status)) return 'A IA está com muita gente usando agora. Tente de novo em instantes.'
+  if (result.status === 401 || result.status === 403) return 'A IA não está disponível neste app por enquanto. Tente mais tarde.'
+  if (result.status === 404) return 'A IA não está disponível neste app por enquanto. Tente mais tarde.'
+  return 'Não consegui usar a IA agora. Tente de novo em instantes.'
 }
 
 /** How many saved questions each account keeps: the rows are tiny (question
