@@ -22,6 +22,13 @@ export function SignIn() {
             Entrar com Freebuff
             <ArrowRight className="size-4" />
           </a>
+          <a
+            href="/demo"
+            className="mt-3 inline-flex h-12 items-center gap-2 rounded-control border border-line-strong bg-surface px-5 text-[15px] font-medium text-ink transition-colors hover:bg-surface-2"
+          >
+            Ver uma amostra sem conta
+            <ArrowRight className="size-4" />
+          </a>
           <p className="mt-4 text-[13px] text-faint">Usa sua conta Freebuff. Nenhuma senha para lembrar — que é justamente o ponto.</p>
           <a href="/privacidade" className="mt-3 inline-block text-[13px] text-muted underline underline-offset-4 hover:text-ink">
             Política de privacidade

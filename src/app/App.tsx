@@ -14,6 +14,7 @@ import { rememberAccount } from './lib/accounts'
 // tela de quem chega sem conta — um lazy atrasaria a entrada.
 // Onboarding e Teacher* saem sob demanda (a borda externa do App cobre).
 import { Baixar } from './pages/Baixar'
+import { Demo } from './pages/Demo'
 import { Privacidade } from './pages/Privacidade'
 import { SetupNeeded, SignIn } from './pages/SignIn'
 
@@ -129,6 +130,9 @@ function Gate() {
     // precisa conseguir ler e baixar sem criar conta.
     if (path === '/privacidade') return <Privacidade standalone />
     if (path === '/baixar') return <Baixar standalone />
+    // Amostra sem conta: quem veio do SignIn experimenta a atividade antes
+    // de criar conta — mesma regra das outras telas públicas.
+    if (path === '/demo') return <Demo standalone />
     return <SignIn />
   }
   // Um erro de rede chega como Error comum ("Failed to fetch") — texto cru de
@@ -208,6 +212,8 @@ function Gate() {
           <Route path="privacidade" element={<Privacidade />} />
           {/* Download do app de desktop, também pública. */}
           <Route path="baixar" element={<Baixar />} />
+          {/* Amostra sem conta — pública nos dois sentidos. */}
+          <Route path="demo" element={<Demo />} />
         </Route>
         {!isTeacher && !isFamily && (
           <>

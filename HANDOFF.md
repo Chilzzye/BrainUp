@@ -1554,6 +1554,32 @@ Bateria completa, sem criar dado nem publicar nada:
   com data nova e os 4 pontos — console **vazio** nas três telas. `typecheck`
   0 e `build` 0. O preview sem sessão cai no onboarding (já esperado).
 
+## Sessão de 31/10: amostra sem conta (/demo)
+
+- **Feature**: rota pública `/demo` (`src/app/pages/Demo.tsx`) — 4 perguntas
+  **estáticas** no formato do desafio do dia (múltipla escolha, V/F, complete
+  a frase; Biologia, Matemática, Português, Geografia), com feedback +
+  explicação por resposta, teclas 1–4 respondendo, placar e CTA de conta no
+  fim. **Sem sessão e sem chamada de IA** de propósito: sem cota, sem espera.
+  No ramo 401 do Gate entrou ao lado de Privacidade/Baixar; logado, rota
+  comum no Shell. Entrada: botão **"Ver uma amostra sem conta"** logo abaixo
+  do CTA na tela de entrada (SignIn).
+- **Teste ponta a ponta** (janela anônima = visitante de verdade, produção):
+  SignIn com o botão novo → clique → intro → Q1 acerta (explicação + botões
+  travados) → Q2 erra ("Ainda não — a resposta certa é 'Verdadeiro'" +
+  explicação) → Q3 e Q4 respondidas **pelo teclado** → resultado **3 de 4**,
+  veredito, CTA e Refazer (`screenshots/demo-resultado.png`). Console: só os
+  2×401 esperados do `/api/me` de visitante — zero erro de app.
+- **No ar**: keys `study-demo-sem-conta-20261031-prev-01` (22:23:41) e
+  `study-demo-sem-conta-20261031-prod-01` (22:24:03), ambos `succeeded`.
+  `typecheck` 0 (corrigi um TS2365 de `step` não estreitado no JSX) e
+  `build` 0.
+- **Atenção para testes futuros**: o preview com sessão de Fernando (não
+  onboardado) mostra o Onboarding em qualquer rota — inclusive `/demo`; o
+  caminho do visitante só se prova em aba anônima. A primeira captura de tela
+  do resultado veio com quadro velho do compositor (o DOM já estava no
+  resultado); recaptura em arquivo novo resolveu.
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e
