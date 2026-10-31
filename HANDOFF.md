@@ -1430,6 +1430,43 @@ revisão mantendo (não encolhendo) a estabilidade.
   para seções que já estão no menu (Atividades·Prática e Progresso), mas são o
   único caminho de 1 clique até lá — cortar enterra esses recursos a 3 cliques.
 
+## Sessão de 31/10: verificação de rotina (tudo nos conformes)
+
+Bateria completa, sem criar dado nem publicar nada:
+
+- **Build/typecheck locais**: `bun run typecheck` → 0 erros; `bun build` →
+  `✓ built in 14s`, entrada `index-B832YPBg.js` (468 kB / 148 kB gzip).
+- **Mesmo código no ar**: `/` de produção, `/` do preview e
+  `dist/client/index.html` apontam **o mesmo hash de bundle**
+  (`index-B832YPBg.js`) — ar no ar = HEAD local (só docs/screenshots após o
+  deploy `study-intro-3s-20261031-prod-01`, 19:51).
+- **Rotas públicas** (produção `site-2cc95f02…` e preview `site-7451e836…`):
+  `/`, `/baixar`, `/manifest.webmanifest`, `/sw.js` → **200** com MIME certo
+  nos dois ambientes. (Atenção: `preview-2cc95f02…` **não existe** — o preview
+  é o worker `site-7451e83658a141fcb1e04c982dae280d`.)
+- **Segurança**: sem sessão → `401` em `/api/me`, `/api/decks`, `/api/stats`,
+  `/api/ai/providers`; `POST /api/ai/chat` sem Origin → **403**.
+- **Downloads byte a byte**: `BrainUp.apk` remoto = local
+  (`sha256 85024baf…`); instalador via `/api/app-build/file` → 200,
+  `application/octet-stream`, **115.681.792 B**, cabeçalho `MZ`, SHA-256
+  remoto = `app/dist/installer/BrainUp-Setup.exe`
+  (`345e1cc2…`). `/api/app-build/info` → `available:true, parts:14, v0.1.0`.
+- **IA (failover local)**: `bun scripts/aiFailoverCheck.ts` → **12 passaram,
+  0 falharam**.
+- **IA ao vivo (produção, sessão real)**: `/api/auth/status` → `ai:true,
+  providers:{primary:true, groq:true}`; `/api/ai/providers` → os dois 200
+  (`gemini-3.6-flash` e `openai/gpt-oss-120b`); `POST /api/ai/chat` → **200
+  com resposta de verdade**.
+  **Latência observada**: primária **variável — 18,4 s na primeira sonda e
+  5,2 s na segunda** (em 29/10 fora 995 ms); Groq estável em **229–335 ms**.
+  Não é falha (tudo 200), mas se persistir vale pensar em inverter a ordem
+  `primary → groq` — decisão de produto, não mexi.
+- **Console do navegador**: vazio (0 erros/warnings) na landing publicada.
+- **Cota Freebuff**: `active` — requests 8.680/100k, CPU 34,5 ms/5.000 s,
+  D1 962 kB/100 MB, R2 231 MB/1 GB, segredos 12/25; reset em 01/11.
+- **Git**: árvore limpa; remote continua **sem autenticação** (`gh auth
+  login` é com você — ver seção anterior).
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e
