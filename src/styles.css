@@ -245,3 +245,18 @@ html[data-appearance='dark'][data-contrast='high'] {
     visibility: hidden !important;
   }
 }
+
+/* Tela de abertura (BootScreen em App.tsx): os mesmos keyframes do #splash
+   do index.html — um visual, uma animação, nos dois lados da troca. */
+@keyframes splash-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes splash-dot {
+  0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-5px); }
+}
+@keyframes sparkle {
+  0%, 100% { opacity: 0.12; transform: scale(0.7); }
+  50% { opacity: 0.85; transform: scale(1); }
+}

@@ -203,20 +203,54 @@ function Gate() {
   )
 }
 
-/** Tela de abertura — espelho do `#splash` do index.html. */
+/** Faíscas da tela de abertura (só no desktop, como no #splash do HTML). */
+const SPARKS = [
+  { left: '10%', top: '14%', size: 13, delay: '0s' },
+  { left: '22%', top: '33%', size: 8, delay: '0.9s' },
+  { left: '34%', top: '9%', size: 9, delay: '1.6s' },
+  { left: '53%', top: '6%', size: 7, delay: '0.4s' },
+  { left: '66%', top: '19%', size: 12, delay: '1.2s' },
+  { left: '78%', top: '9%', size: 8, delay: '2s' },
+  { left: '88%', top: '27%', size: 10, delay: '0.6s' },
+  { left: '15%', top: '56%', size: 7, delay: '1.9s' },
+  { left: '85%', top: '58%', size: 9, delay: '1.4s' },
+]
+
+/** Tela de abertura — espelho do `#splash` do index.html (mesmo halo,
+ *  slogan, flutuação do símbolo e pontos pulsando: a animação continua de um
+ *  lado para o outro sem piscar). Celular azul um pouco mais claro; no
+ *  desktop, gradiente + faíscas e logo maior. Keyframes no styles.css. */
 function BootScreen() {
   return (
     <div
       role="status"
       aria-label="Carregando BrainUp"
-      className="grid min-h-screen place-content-center justify-items-center gap-3.5 bg-[#0151b0] font-sans text-white"
+      className="relative grid min-h-screen place-content-center justify-items-center gap-3.5 overflow-hidden bg-[#0f63d9] font-sans text-white [background-image:radial-gradient(circle_at_50%_36%,rgba(255,255,255,0.18),rgba(15,99,217,0)_60%)] md:pb-[10vh] md:[background-image:radial-gradient(circle_at_50%_34%,rgba(255,255,255,0.22),rgba(255,255,255,0)_55%),linear-gradient(180deg,#4d9ef8_0%,#1a6ade_58%,#125bcf_100%)]"
     >
-      <img src="/splash-symbol.png" alt="" width={112} height={112} className="size-28" />
-      <strong className="text-[22px] font-bold tracking-[-0.01em]">BrainUp</strong>
-      <span className="mt-1.5 flex gap-1.5" aria-hidden="true">
-        <i className="size-1.5 animate-pulse rounded-full bg-white/70 [animation-delay:0ms]" />
-        <i className="size-1.5 animate-pulse rounded-full bg-white/70 [animation-delay:150ms]" />
-        <i className="size-1.5 animate-pulse rounded-full bg-white/70 [animation-delay:300ms]" />
+      <span className="pointer-events-none absolute inset-0 hidden md:block" aria-hidden="true">
+        {SPARKS.map((spark) => (
+          <i
+            key={`${spark.left}-${spark.top}`}
+            className="absolute bg-white opacity-40 [animation:sparkle_2.8s_ease-in-out_infinite] [clip-path:polygon(50%_0%,61%_39%,100%_50%,61%_61%,50%_100%,39%_61%,0%_50%,39%_39%)] motion-reduce:[animation:none]"
+            style={{ left: spark.left, top: spark.top, width: spark.size, height: spark.size, animationDelay: spark.delay }}
+          />
+        ))}
+      </span>
+      <img
+        src="/splash-symbol.png"
+        alt=""
+        width={112}
+        height={112}
+        className="size-28 [animation:splash-float_3.6s_ease-in-out_infinite] [filter:drop-shadow(0_10px_24px_rgba(0,0,0,0.18))] motion-reduce:[animation:none] md:size-[148px]"
+      />
+      <strong className="-mt-2 text-[22px] font-bold tracking-[-0.01em] md:text-[26px]">BrainUp</strong>
+      <span className="-mt-1 max-w-[340px] text-center text-[10.5px] font-medium uppercase leading-relaxed tracking-[0.15em] text-white/75 [text-wrap:balance]">
+        Aprender do seu jeito, evoluir de verdade
+      </span>
+      <span className="mt-0.5 flex gap-1.5" aria-hidden="true">
+        <i className="size-1.5 rounded-full bg-white opacity-70 [animation:splash-dot_1.1s_ease-in-out_infinite] motion-reduce:[animation:none]" />
+        <i className="size-1.5 rounded-full bg-white opacity-70 [animation:splash-dot_1.1s_ease-in-out_infinite] [animation-delay:0.15s] motion-reduce:[animation:none]" />
+        <i className="size-1.5 rounded-full bg-white opacity-70 [animation:splash-dot_1.1s_ease-in-out_infinite] [animation-delay:0.3s] motion-reduce:[animation:none]" />
       </span>
     </div>
   )

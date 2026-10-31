@@ -144,6 +144,35 @@ for (let y = 0; y < ch; y++) {
   }
 }
 
+/** Canto que centraliza o NÚCLEO SÓLIDO do arte (alfa >= 180) no quadrado.
+ *  Centrar pelo bbox inteiro desloca: o halo do desenho pesa mais de um lado
+ *  e o símbolo fica “torto” em relação ao texto (medido: 15,5px num canvas de
+ *  512 — 3,4px na tela de abertura). */
+async function centeredLeftTop(art, size, bottomPad) {
+  const { data: raw, info } = await sharp(art).raw().toBuffer({ resolveWithObject: true })
+  const C = info.channels
+  let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      if (raw[(y * info.width + x) * C + 3] >= 180) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+    }
+  }
+  if (x1 < 0) return null
+  const clamp = (n) => Math.max(0, Math.min(size - info.height, n))
+  return {
+    left: Math.max(0, Math.min(size - info.width, Math.round(size / 2 - (x0 + x1) / 2))),
+    // `bottomPad` (só na tela de abertura): em vez de centrar na vertical,
+    // encosta o núcleo na base do quadrado com essa folga. É o que tira o vão
+    // entre o desenho e o nome — a logo passa a morar em cima do texto.
+    top: bottomPad == null ? clamp(Math.round(size / 2 - (y0 + y1) / 2)) : clamp(size - bottomPad - y1),
+  }
+}
+
 /** Quadrado da cor de marca com o símbolo centrado, na proporção dada. */
 async function tile(size, symbolRatio) {
   const symbol = Math.round(size * symbolRatio)
@@ -151,10 +180,11 @@ async function tile(size, symbolRatio) {
     .resize(symbol, Math.round((symbol * ch) / cw), { fit: 'inside', kernel: 'lanczos3' })
     .png()
     .toBuffer()
+  const pos = (await centeredLeftTop(art, size)) ?? { left: Math.round((size - symbol) / 2), top: 0 }
   return sharp({
     create: { width: size, height: size, channels: 4, background: BRAND },
   })
-    .composite([{ input: art, gravity: 'center' }])
+    .composite([{ input: art, left: pos.left, top: pos.top }])
     .png({ compressionLevel: 9 })
     .toBuffer()
 }
@@ -174,8 +204,11 @@ async function transparentSymbol(size, symbolRatio) {
     .resize(symbol, Math.round((symbol * ch) / cw), { fit: 'inside', kernel: 'lanczos3' })
     .png()
     .toBuffer()
+  // Folga de 5% da base: no celular sobram ~6px e no desktop ~7px entre o
+  // desenho e a borda do quadrado — com o gap do CSS o nome vem colado.
+  const pos = (await centeredLeftTop(art, size, Math.round(size * 0.05))) ?? { left: Math.round((size - symbol) / 2), top: 0 }
   return sharp({ create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: art, gravity: 'center' }])
+    .composite([{ input: art, left: pos.left, top: pos.top }])
     .png({ compressionLevel: 9 })
     .toBuffer()
 }
