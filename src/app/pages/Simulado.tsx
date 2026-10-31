@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router'
 
 import { subjectsForYear, type MockAttempt } from '../../shared/types'
 import { CURRICULUM, topicsFor } from '../../worker/curriculum'
-import { Button, Card, Field, Select, Skeleton, Spinner, useToast } from '../components/ui'
+import { Button, Card, Field, Select, Spinner, useToast } from '../components/ui'
 import { api, useApiMutation, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
 
@@ -267,10 +267,23 @@ export function Simulado() {
   }
 
   if (isLoading) {
+    // Conteúdo escrito desde o primeiro frame: o título e a explicação já
+    // estão na tela enquanto o servidor monta as questões do dia.
     return (
-      <div className="grid gap-3">
-        <Skeleton className="h-9 w-64" />
-        <Skeleton className="h-[280px] rounded-card" />
+      <div>
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">
+          Simulado {inErrors ? 'dos meus erros' : focus.subject || focus.topic ? 'focado' : 'do dia'} 📝
+        </h1>
+        <p className="mt-1 text-[14.5px] text-muted">10 questões no padrão Enem, com correção e explicação de cada uma no final.</p>
+        <div className="mt-5 rounded-card bg-surface p-8 text-center shadow-card">
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-accent-soft text-accent">
+            <Spinner className="size-6" />
+          </div>
+          <p className="mt-4 text-[18px] font-semibold">Montando o simulado…</p>
+          <p className="mx-auto mt-1.5 max-w-[460px] text-balance text-[14px] text-muted">
+            Estamos preparando as questões com base no seu ano e nas suas matérias — leva só um instante.
+          </p>
+        </div>
       </div>
     )
   }

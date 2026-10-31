@@ -12,16 +12,19 @@ import { ExtraPlayer, ExtraSection } from './Extras'
 import type { ActivityDay, ExtraActivityKind } from '../../shared/types'
 import { subjectsForYear } from '../../shared/types'
 import { Pratica } from './Pratica'
+import { Tarefas } from './Tarefas'
 import { Trilha } from './Trilha'
 
-/** Atividades é o porto de estudo do aluno, com três seções: o desafio do dia
- *  (o conteúdo original desta página), o mapa da Trilha e a Prática (simulado +
- *  redação). Mesmo padrão do Progresso: seletor em ?secao=, abas internas em
- *  ?tab= — e a matéria escolhida (?subject) viaja junto para os dois lados. */
+/** Atividades é o porto de estudo do aluno, com quatro seções: o desafio do dia
+ *  (o conteúdo original desta página), o mapa da Trilha, a Prática (simulado +
+ *  redação) e as Tarefas da turma. Mesmo padrão do Progresso: seletor em
+ *  ?secao=, abas internas em ?tab= — e a matéria escolhida (?subject) viaja
+ *  junto para os dois lados. */
 const SECTIONS = [
   { value: 'desafio', label: '🎯 Desafio' },
   { value: 'trilha', label: '🗺️ Trilha' },
   { value: 'pratica', label: '📝 Prática' },
+  { value: 'tarefas', label: '📋 Tarefas' },
 ]
 
 export function ActivitiesPage() {
@@ -42,7 +45,7 @@ export function ActivitiesPage() {
   return (
     <div>
       <PageTabs tabs={SECTIONS} value={section} onChange={setSection} />
-      {section === 'trilha' ? <Trilha /> : section === 'pratica' ? <Pratica /> : <ActivitiesBody />}
+      {section === 'trilha' ? <Trilha /> : section === 'pratica' ? <Pratica /> : section === 'tarefas' ? <Tarefas /> : <ActivitiesBody />}
     </div>
   )
 }
@@ -75,6 +78,9 @@ function ActivitiesBody() {
   const question = questions[index]
   const correct = results.filter(Boolean).length
   const finished = playing && total > 0 && index >= total
+  // O servidor ainda está montando o conjunto do dia (primeira carga ou troca
+  // de matéria): a tela já está desenhada, só falta o conteúdo.
+  const building = !query.data && !query.error
 
   async function saveScore(finalCorrect: number) {
     setSaving(true)
@@ -146,14 +152,6 @@ function ActivitiesBody() {
 
   const dayLabel = query.data ? new Date(`${query.data.day}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }) : ''
 
-  if (query.isLoading) {
-    return (
-      <div className="grid min-h-[50vh] place-items-center">
-        <Spinner />
-      </div>
-    )
-  }
-
   if (query.error) {
     return (
       <div>
@@ -178,7 +176,7 @@ function ActivitiesBody() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-bold tracking-[-0.02em]">Atividades</h1>
-          <p className="mt-1 text-[14.5px] text-muted">{dayLabel ? `Desafio do dia — ${dayLabel}. ` : ''}Perguntas geradas para o seu ano e as suas matérias.</p>
+          <p className="mt-1 text-[14.5px] text-muted">{dayLabel ? `Desafio do dia — ${dayLabel}. ` : 'Desafio do dia. '}Perguntas geradas para o seu ano e as suas matérias.</p>
         </div>
         {best && !playing && (
           <span className="inline-flex items-center gap-1.5 rounded-control bg-accent-soft px-3 py-1.5 text-[13px] font-semibold text-accent">
@@ -208,6 +206,20 @@ function ActivitiesBody() {
         </div>
       ) : !playing ? (
         <div className="mt-6 rounded-[28px] bg-surface p-8 text-center shadow-float">
+          {/* Sem tela branca com spinner: enquanto o servidor gera as
+              perguntas, o card avisa o que está sendo feito. */}
+          {building ? (
+            <>
+              <div className="mx-auto grid size-16 place-items-center rounded-full bg-accent-soft text-accent">
+                <Spinner className="size-6" />
+              </div>
+              <p className="mt-4 text-[22px] font-bold tracking-tight">Montando seu desafio…</p>
+              <p className="mx-auto mt-2 max-w-[440px] text-balance text-[14.5px] text-muted">
+                Estamos preparando as perguntas com base no seu ano, nas suas matérias e no que você já estuda — leva só um instante.
+              </p>
+            </>
+          ) : (
+            <>
           <div className="mx-auto grid size-16 place-items-center rounded-full bg-accent-soft text-accent">
             <Check className="size-7" />
           </div>
@@ -252,6 +264,8 @@ function ActivitiesBody() {
               Corrigir por foto
             </Link>
           </div>
+            </>
+          )}
         </div>
       ) : (
         <div className="mt-6">

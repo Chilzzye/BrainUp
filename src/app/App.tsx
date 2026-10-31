@@ -99,13 +99,9 @@ function Gate() {
       rememberAccount({ sub: data.user.sub, name: data.user.name, email: data.user.email, picture: data.user.picture })
     }
   }, [me.data])
-  if (me.isLoading) {
-    return (
-      <div className="grid min-h-screen place-items-center">
-        <Spinner />
-      </div>
-    )
-  }
+  // Abertura do app: mesma tela do #splash do index.html (cor de marca, símbolo,
+  // nome) para não piscar branco entre o JS carregar e o /me responder.
+  if (me.isLoading) return <BootScreen />
   // A política de privacidade é pública: quem ainda não entrou precisa conseguir
   // ler antes de criar conta.
   if (me.error instanceof ApiError && me.error.status === 401) {
@@ -178,7 +174,7 @@ function Gate() {
               <Route path="simulado" element={<Navigate to="/atividades?secao=pratica" replace />} />
               <Route path="redacao" element={<Navigate to="/atividades?secao=pratica&tab=redacao" replace />} />
               <Route path="ranking" element={<Navigate to="/stats?secao=conquistas&tab=ranking" replace />} />
-              <Route path="tarefas" element={<Navigate to="/stats?secao=metas&tab=tarefas" replace />} />
+              <Route path="tarefas" element={<Navigate to="/atividades?secao=tarefas" replace />} />
               <Route path="livros" element={<Navigate to="/cartoes?tab=livros" replace />} />
               <Route path="metas" element={<ToSection to="/stats" section="metas" />} />
               <Route path="conquistas" element={<ToSection to="/stats" section="conquistas" />} />
@@ -204,6 +200,25 @@ function Gate() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </MotionConfig>
+  )
+}
+
+/** Tela de abertura — espelho do `#splash` do index.html. */
+function BootScreen() {
+  return (
+    <div
+      role="status"
+      aria-label="Carregando BrainUp"
+      className="grid min-h-screen place-content-center justify-items-center gap-3.5 bg-[#0151b0] font-sans text-white"
+    >
+      <img src="/splash-symbol.png" alt="" width={112} height={112} className="size-28" />
+      <strong className="text-[22px] font-bold tracking-[-0.01em]">BrainUp</strong>
+      <span className="mt-1.5 flex gap-1.5" aria-hidden="true">
+        <i className="size-1.5 animate-pulse rounded-full bg-white/70 [animation-delay:0ms]" />
+        <i className="size-1.5 animate-pulse rounded-full bg-white/70 [animation-delay:150ms]" />
+        <i className="size-1.5 animate-pulse rounded-full bg-white/70 [animation-delay:300ms]" />
+      </span>
+    </div>
   )
 }
 

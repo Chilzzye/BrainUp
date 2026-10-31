@@ -2,11 +2,9 @@ import { Check, Plus, Target } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { PageTabs, usePageTab } from '../components/PageTabs'
 import { Button, Card, Checkbox, Input, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe } from '../lib/api'
 import type { GoalStatus } from '../../shared/types'
-import { Tarefas } from './Tarefas'
 
 /** Goal ideas derived from what the student picked: interests and own decks. */
 function suggestedGoals(interests: string[], deckTitles: string[], difficulties: string[], taken: string[]): string[] {
@@ -22,11 +20,6 @@ function suggestedGoals(interests: string[], deckTitles: string[], difficulties:
   const done = new Set(taken)
   return ideas.filter((idea) => !done.has(idea)).slice(0, 6)
 }
-
-const TABS = [
-  { value: 'metas', label: '🎯 Metas' },
-  { value: 'tarefas', label: '📋 Tarefas' },
-]
 
 /** Tira acento e caixa para casar "Matemática" com "matematica". */
 const norm = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -101,7 +94,6 @@ export function GoalsPage() {
   const { data } = useDecks()
   const toast = useToast()
   const [draft, setDraft] = useState('')
-  const { tab, setTab } = usePageTab(TABS)
   const goals = me?.goals ?? []
   const keys = ['me']
   const add = useApiMutation((title: string) => api('/me/goals', { method: 'POST', json: { title } }), keys, {
@@ -144,19 +136,8 @@ export function GoalsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status.data, me?.streak, activeKey])
 
-  // Tarefas virou um segmento desta página — mesma aba do menu.
-  if (tab === 'tarefas') {
-    return (
-      <div className="mx-auto max-w-[720px]">
-        <PageTabs tabs={TABS} value={tab} onChange={setTab} />
-        <Tarefas />
-      </div>
-    )
-  }
-
   return (
     <div className="mx-auto max-w-[720px]">
-      <PageTabs tabs={TABS} value={tab} onChange={setTab} />
       <h1 className="text-[26px] font-bold tracking-[-0.02em]">Metas</h1>
       <p className="mt-1 text-[14.5px] text-muted">Pequenos objetivos para manter o estudo em dia — feitos para o seu perfil.</p>
 

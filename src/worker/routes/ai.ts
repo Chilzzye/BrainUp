@@ -161,7 +161,10 @@ ai.post('/chat', async (c) => {
   if (history.length === 0 || history[history.length - 1]?.role !== 'user') return c.json({ error: 'bad_request', message: 'Envie uma mensagem.' }, 400)
 
   const system = [await assistantSystem(c.get('db'), c.get('user').sub), await tutorContext(c.get('db'), c.get('user').sub, subject, topic)].filter(Boolean).join('\n\n')
-  const result = await callModel(c.env, key, { temperature: 0.6, max_tokens: 500, messages: [{ role: 'system', content: system }, ...history] })
+  // 500 tokens cortava a resposta no meio da frase (finish_reason length).
+  // O tamanho continua mandando pelo prompt de sistema (~4-5 frases / 120
+  // palavras); aqui é só folga para a IA terminar o que começou a escrever.
+  const result = await callModel(c.env, key, { temperature: 0.6, max_tokens: 1500, messages: [{ role: 'system', content: system }, ...history] })
   if (!result.ok) return c.json({ error: 'ai_failed', message: providerMessage(result) }, 502)
   const reply = result.data?.choices?.[0]?.message?.content?.trim()
   if (!reply) return c.json({ error: 'ai_failed', message: 'A IA não respondeu. Tente novamente em instantes.' }, 502)

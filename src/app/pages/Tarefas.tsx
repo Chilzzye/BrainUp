@@ -15,11 +15,16 @@ export function Tarefas() {
   )
 
   if (isLoading) {
+    // Título e texto já na tela — só as linhas das tarefas esperam o servidor.
     return (
-      <div className="grid gap-3">
-        <Skeleton className="h-9 w-56" />
-        <Skeleton className="h-[120px] rounded-card" />
-        <Skeleton className="h-[120px] rounded-card" />
+      <div>
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">Tarefas 📋</h1>
+        <p className="mt-1 text-[14.5px] text-muted">O que o professor lançou para a sua turma — marque quando terminar.</p>
+        <p className="mt-5 text-[13px] text-faint">Carregando as tarefas da sua turma…</p>
+        <div className="mt-3 grid gap-3">
+          <Skeleton className="h-[120px] rounded-card" />
+          <Skeleton className="h-[120px] rounded-card" />
+        </div>
       </div>
     )
   }

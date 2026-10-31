@@ -68,7 +68,7 @@ function QuickLinks() {
     { to: '/simulado', label: 'Simulado', emoji: '📝', icon: ClipboardList },
     { to: '/redacao', label: 'Redação', emoji: '✍️', icon: PenLine },
     { to: '/ranking', label: 'Ranking', emoji: '🏆', icon: Medal },
-    { to: '/tarefas', label: 'Tarefas', emoji: '📋', icon: ListTodo },
+    { to: '/atividades?secao=tarefas', label: 'Tarefas', emoji: '📋', icon: ListTodo },
   ]
   return (
     <div className="mt-5 flex flex-wrap gap-2">

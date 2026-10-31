@@ -8,8 +8,9 @@
 // O que ele NUNCA faz: guardar `/api/` — ali moram sessão, progresso e dados
 // da família; dado pessoal não entra em cache de navegador.
 
-const CACHE = 'brainup-v1'
-const SHELL = ['/', '/manifest.webmanifest', '/logo.png', '/favicon.svg']
+// v2: shell com a tela de abertura (símbolo) e o ícone novo da marca.
+const CACHE = 'brainup-v2'
+const SHELL = ['/', '/manifest.webmanifest', '/splash-symbol.png', '/icon-192.png', '/logo.png', '/favicon.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

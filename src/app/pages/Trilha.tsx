@@ -3,7 +3,7 @@ import { Circle, CircleCheck, CircleDot } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { Button, Spinner } from '../components/ui'
+import { Button, Skeleton } from '../components/ui'
 import { Tutor } from '../components/Tutor'
 import { api, ApiError } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -58,14 +58,6 @@ export function Trilha() {
     navigate(query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path)
   }
 
-  if (query.isLoading) {
-    return (
-      <div className="grid min-h-[50vh] place-items-center">
-        <Spinner />
-      </div>
-    )
-  }
-
   if (query.error) {
     return (
       <div>
@@ -77,6 +69,7 @@ export function Trilha() {
     )
   }
 
+  const loading = query.isLoading
   const year = query.data?.year ?? null
   const all = (query.data?.subjects ?? []).filter((subject) => subject.topics.length > 0)
   const studied = all.filter((subject) => subject.total > 0).length
@@ -95,7 +88,7 @@ export function Trilha() {
             O que você já domina e o que ainda falta, matéria por matéria — vem do desafio do dia e dos simulados.
           </p>
         </div>
-        {!year && (
+        {!year && !loading && (
           <span className="rounded-control bg-warning-soft px-3 py-1.5 text-[12.5px] font-semibold text-warning">
             Defina seu ano escolar em Configurações
           </span>
@@ -113,9 +106,11 @@ export function Trilha() {
           )
         })}
         <span className="text-faint">
-          {studied === 0
-            ? 'Nenhum tópico estudado ainda — responda o desafio de hoje para começar.'
-            : `${studied} de ${all.length} matérias com estudo registrado.`}
+          {loading
+            ? 'Carregando seu progresso…'
+            : studied === 0
+              ? 'Nenhum tópico estudado ainda — responda o desafio de hoje para começar.'
+              : `${studied} de ${all.length} matérias com estudo registrado.`}
         </span>
       </div>
 
@@ -123,14 +118,24 @@ export function Trilha() {
       <div className="mt-4 rounded-card bg-surface p-4 shadow-card">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-[11.5px] font-medium text-faint">Matéria:</span>
-          <button type="button" onClick={() => { setSubject(''); setTopic('') }} className={chip(!subject)}>
-            Todas
-          </button>
-          {all.map((entry) => (
-            <button key={entry.subject} type="button" onClick={() => pickSubject(entry.subject)} className={chip(subject === entry.subject)}>
-              {entry.subject}
-            </button>
-          ))}
+          {loading ? (
+            <>
+              <Skeleton className="h-7 w-16 rounded-full" />
+              <Skeleton className="h-7 w-24 rounded-full" />
+              <Skeleton className="h-7 w-20 rounded-full" />
+            </>
+          ) : (
+            <>
+              <button type="button" onClick={() => { setSubject(''); setTopic('') }} className={chip(!subject)}>
+                Todas
+              </button>
+              {all.map((entry) => (
+                <button key={entry.subject} type="button" onClick={() => pickSubject(entry.subject)} className={chip(subject === entry.subject)}>
+                  {entry.subject}
+                </button>
+              ))}
+            </>
+          )}
         </div>
         {topics.length > 0 && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -175,7 +180,13 @@ export function Trilha() {
       )}
 
       <div className="mt-4 flex flex-col gap-3">
-        {subjects.map((subject) => {
+        {loading ? (
+          <>
+            <Skeleton className="h-[136px] rounded-card" />
+            <Skeleton className="h-[136px] rounded-card" />
+          </>
+        ) : (
+          subjects.map((subject) => {
           const pct = subject.total > 0 ? Math.round((subject.correct / subject.total) * 100) : 0
           const mastered = subject.topics.filter((topic) => topic.status === 'dominado').length
           return (
@@ -218,7 +229,8 @@ export function Trilha() {
               </ul>
             </section>
           )
-        })}
+          })
+        )}
       </div>
     </div>
   )
