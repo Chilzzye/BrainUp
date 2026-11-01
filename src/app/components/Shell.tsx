@@ -6,6 +6,7 @@ import { AVATARS, BRAND } from '../../shared/types'
 import { useMe, useRewards } from '../lib/api'
 import { cx } from '../lib/cx'
 import { Avatar, Dialog, Spinner } from './ui'
+import { TutorialTour } from './Tour'
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -74,6 +75,7 @@ export function Shell() {
               key={to}
               to={to}
               end={end}
+              data-tour={`nav-${to}`}
               className={({ isActive }) => cx(link, isActive ? 'bg-white/10 text-white' : 'text-white/55 hover:bg-white/5 hover:text-white')}
             >
               <Icon className="size-4" />
@@ -158,7 +160,7 @@ export function Shell() {
         )}
       >
         {primaryNav.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(bottomLink, isActive ? 'bg-surface text-accent shadow-card' : 'text-muted')}>
+          <NavLink key={to} to={to} end={end} data-tour={`nav-${to}`} className={({ isActive }) => cx(bottomLink, isActive ? 'bg-surface text-accent shadow-card' : 'text-muted')}>
             <Icon className="size-4" />
             {/* w-full: sem ele o span vira max-content na coluna do flex e o
                 truncate nunca corta — o label vaza para fora da célula e a
@@ -178,6 +180,9 @@ export function Shell() {
           </button>
         )}
       </nav>
+
+      {/* Tutorial guiado — montado no Shell para funcionar de qualquer aba. */}
+      <TutorialTour />
 
       {/* Só o que NÃO está fixo na barra: repetir aqui os itens já visíveis é
           o que fazia o menu parecer uma lista interminável. */}

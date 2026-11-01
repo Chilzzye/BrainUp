@@ -9,6 +9,7 @@ import { Button, Card, Skeleton, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe, useMissions } from '../lib/api'
 import { cx } from '../lib/cx'
 import { deckTile, graphicStyle, TRACK } from '../lib/hue'
+import { startTutorial, tutorialDone } from '../components/Tour'
 import { INTERESTS } from '../../shared/types'
 
 /** Missões do dia: progresso vindo do servidor + resgate dos pontos. */
@@ -103,6 +104,46 @@ type InstallPromptEvent = Event & {
 /** Botão "Instalar app": renderiza só quando o navegador oferece a
  *  instalação, e some depois que o aluno aceita ou recusa (a recusa fica
  *  gravada para não perturar de novo). */
+/** Convite ao tour guiado — some quando o tutorial é concluído (evento) ou
+ *  quando a pessoa fecha o aviso (localStorage). */
+function TutorialCard() {
+  const [hidden, setHidden] = useState(() => tutorialDone() || localStorage.getItem('brainup-tutorial-dismissed') === '1')
+  useEffect(() => {
+    const done = () => setHidden(true)
+    window.addEventListener('brainup:tutorial-done', done)
+    return () => window.removeEventListener('brainup:tutorial-done', done)
+  }, [])
+  if (hidden) return null
+  return (
+    <div className="mt-4 flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 shadow-card">
+      <span className="text-[20px]" aria-hidden>
+        ✨
+      </span>
+      <span className="min-w-0 flex-1 text-[13px] leading-snug">
+        <b className="font-semibold">Novo por aqui?</b> — faça o tour de 1 minuto e veja o que cada aba faz.
+      </span>
+      <button
+        type="button"
+        onClick={startTutorial}
+        className="inline-flex h-9 shrink-0 items-center rounded-control bg-ink px-3.5 text-[13px] font-medium text-white transition-transform hover:-translate-y-px"
+      >
+        Começar tour
+      </button>
+      <button
+        type="button"
+        aria-label="Fechar aviso"
+        onClick={() => {
+          localStorage.setItem('brainup-tutorial-dismissed', '1')
+          setHidden(true)
+        }}
+        className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2"
+      >
+        ✕
+      </button>
+    </div>
+  )
+}
+
 function InstallApp() {
   const [evt, setEvt] = useState<InstallPromptEvent | null>(null)
   const [hidden, setHidden] = useState(() => localStorage.getItem('brainup-install-dismissed') === '1')
@@ -182,6 +223,8 @@ export function Home() {
         Olá, {first ?? 'aluno'}! <span aria-hidden>👋</span>
       </h1>
       <p className="mt-1 text-[14.5px] text-muted">Pronto para aprender algo novo hoje?</p>
+
+      <TutorialCard />
 
       <InstallApp />
 

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { useMe } from '../lib/api'
+import { startTutorial } from '../components/Tour'
 
 /** The in-app tutorial: how the app works and what each option does. */
 const TOPICS = [
@@ -99,7 +100,11 @@ function StudentHelp() {
       </div>
 
       <p className="mt-3 text-[13px] text-muted">
-        Quer saber mais sobre o app? <Link to="/sobre" className="font-medium text-accent">Sobre a BrainUp</Link>.
+        Prefere um tour guiado pela interface?{' '}
+        <button type="button" onClick={startTutorial} className="font-medium text-accent underline underline-offset-4">
+          Começar o tutorial de 1 minuto
+        </button>
+        . Para saber mais sobre o app, veja <Link to="/sobre" className="font-medium text-accent">Sobre a BrainUp</Link>.
       </p>
 
       <Section id="comecar" title="Como começar (primeiro acesso)">
