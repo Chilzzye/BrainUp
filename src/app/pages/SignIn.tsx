@@ -33,6 +33,9 @@ export function SignIn() {
           <a href="/privacidade" className="mt-3 inline-block text-[13px] text-muted underline underline-offset-4 hover:text-ink">
             Política de privacidade
           </a>
+          <a href="/termos" className="mt-2 block text-[13px] text-muted underline underline-offset-4 hover:text-ink">
+            Termos de serviço
+          </a>
           <a href="/baixar" className="mt-2 block text-[13px] text-muted underline underline-offset-4 hover:text-ink">
             Baixar o app para Windows
           </a>

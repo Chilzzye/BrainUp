@@ -22,6 +22,9 @@ import { Landing } from './pages/Landing'
 import { Privacidade } from './pages/Privacidade'
 import { SetupNeeded, SignIn } from './pages/SignIn'
 import { SharedDeck } from './pages/SharedDeck'
+// Termos é pública como a privacidade: quem ainda não entrou precisa ler
+// as regras antes de criar conta.
+import { Termos } from './pages/Termos'
 
 /** Demais páginas: uma por rota, carregadas na primeira visita.
  *  Sem isto o build junta as 30 num único chunk de 842 kB e o Vite avisa toda
@@ -134,6 +137,7 @@ function Gate() {
     // Privacidade e download do app são públicas: quem ainda não entrou
     // precisa conseguir ler e baixar sem criar conta.
     if (path === '/privacidade') return <Privacidade standalone />
+    if (path === '/termos') return <Termos standalone />
     if (path === '/baixar') return <Baixar standalone />
     // Amostra sem conta: quem veio do SignIn experimenta a atividade antes
     // de criar conta — mesma regra das outras telas públicas.
@@ -222,6 +226,7 @@ function Gate() {
           <Route path="ajuda" element={<Help />} />
           {/* Aberta em qualquer papel (e fora do login, no ramo 401 acima). */}
           <Route path="privacidade" element={<Privacidade />} />
+          <Route path="termos" element={<Termos />} />
           {/* Download do app de desktop, também pública. */}
           <Route path="baixar" element={<Baixar />} />
           {/* Amostra sem conta — pública nos dois sentidos. */}

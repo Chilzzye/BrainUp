@@ -552,6 +552,20 @@ export function Onboarding() {
             </Button>
           </div>
         )}
+
+        {/* Aviso nos formulários (LGPD): as regras e a política ficam à vista
+            em todo o cadastro, não só no passo do responsável legal. */}
+        <p className="mt-5 border-t border-line pt-4 text-center text-[12.5px] leading-relaxed text-faint">
+          Ao continuar, você aceita os{' '}
+          <a href="/termos" className="underline underline-offset-4 hover:text-muted">
+            Termos de serviço
+          </a>{' '}
+          e a{' '}
+          <a href="/privacidade" className="underline underline-offset-4 hover:text-muted">
+            Política de privacidade
+          </a>{' '}
+          do {BRAND}.
+        </p>
       </main>
     </div>
   )

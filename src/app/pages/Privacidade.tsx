@@ -1,4 +1,4 @@
-import { Clock, Database, EyeOff, FileDown, Handshake, Lock, RefreshCw, School, ShieldCheck, Users, type LucideIcon } from 'lucide-react'
+import { Clock, Cookie, Database, EyeOff, FileDown, Handshake, Lock, RefreshCw, School, ShieldCheck, Users, type LucideIcon } from 'lucide-react'
 
 import { BRAND } from '../../shared/types'
 import { Logo } from '../components/Shell'
@@ -43,6 +43,16 @@ const blocks: Block[] = [
       'Não tem anúncios, rastreadores de publicidade nem ferramentas de medição de terceiros: nada do que você faz no app é medido por fora.',
       'Não usa cookies de publicidade — o único cookie é o da sua sessão de entrada.',
       'Não guarda nenhuma senha sua.',
+    ],
+  },
+  {
+    icon: Cookie,
+    title: 'Cookies e armazenamento no seu aparelho',
+    bullets: [
+      'Cookie de sessão: o único cookie do site. Ele mantém você dentro da conta e some quando você sai — não é de terceiros, não serve para anúncio e não acompanha você em outros sites.',
+      'Armazenamento local do navegador: guardamos só duas coisas locais — a lista de contas recentes exibida no seletor de contas (nome, e-mail e foto, apenas para mostrar a lista) e o seu aviso de que já dispensou o botão de instalar o app.',
+      'Sem cookies de análise, sem pixels de publicidade e sem ferramentas de terceiros: não há o que um aviso de cookies terceiros precisaria avisar.',
+      'No app de desktop para Windows, os dados acima ficam isolados por conta, na partição do próprio app.',
     ],
   },
   {
@@ -139,11 +149,14 @@ export function Privacidade({ standalone = false }: { standalone?: boolean }) {
         ))}
       </div>
 
-      {!standalone && (
-        <p className="mt-6 text-[13px] text-faint">
-          Também em Configurações → Dados: baixar backup, importar backup e deletar conta.
-        </p>
-      )}
+      <p className="mt-6 text-[13px] text-faint">
+        As regras de uso do serviço estão nos{' '}
+        <a href="/termos" className="text-accent underline underline-offset-4">
+          Termos de serviço
+        </a>
+        .{' '}
+        {!standalone && 'Também em Configurações → Dados: baixar backup, importar backup e deletar conta.'}
+      </p>
     </div>
   )
 

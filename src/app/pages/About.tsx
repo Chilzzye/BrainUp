@@ -15,16 +15,16 @@ const sections = [
     icon: Sparkles,
     title: 'Nossos diferenciais',
     paragraphs: [
-      'Não entregamos só tecnologia: criamos uma conexão real entre o conteúdo e o interesse do aluno. Enquanto muitos sistemas apenas digitalizam exercícios, a BrainUp adapta a lógica da matéria para o universo do estudante — seja esporte, games ou artes — e também oferece apoio para crianças atípicas, garantindo inclusão e melhor adaptação ao aprendizado.',
-      'Além disso, combinamos tecnologia com suporte presencial, ajudando os educadores a usarem a ferramenta com propósito. No fim, é uma metodologia completa que evita que talentos sejam desperdiçados por falta de contexto ou de apoio adequado.',
+      'Não entregamos só tecnologia: buscamos uma conexão entre o conteúdo e o interesse do aluno. Enquanto muitos sistemas apenas digitalizam exercícios, a BrainUp adapta a lógica da matéria para o universo do estudante — seja esporte, games ou artes — e também oferece apoio para crianças atípicas, na direção de mais inclusão e melhor adaptação ao aprendizado.',
+      'Além disso, combinamos tecnologia com suporte presencial, ajudando os educadores a usarem a ferramenta com propósito. É uma metodologia completa, feita para que talentos não sejam desperdiçados por falta de contexto ou de apoio adequado.',
     ],
   },
   {
     icon: Eye,
     title: 'O futuro da BrainUp',
     paragraphs: [
-      'Nossa visão é transformar a escola em um ambiente onde o engajamento e a inclusão caminham juntos. A curto prazo, as instituições parceiras notarão uma redução imediata na resistência escolar, especialmente entre alunos neurodivergentes, que passam a se sentir representados pelo conteúdo.',
-      'Com o tempo, a BrainUp consolida uma cultura de alta performance personalizada: os dados da nossa IA permitem que o professor antecipe dificuldades e ajuste o ensino em tempo real, elevando os índices acadêmicos e tornando a escola uma referência em inovação e equidade.',
+      'Nossa visão é transformar a escola em um ambiente onde o engajamento e a inclusão caminham juntos. Com o uso contínuo, as instituições parceiras podem perceber menos resistência ao estudo — especialmente alunos neurodivergentes, que passam a se sentir representados pelo conteúdo.',
+      'Com o tempo, a BrainUp pode ajudar a consolidar uma cultura de estudo personalizada: os dados da nossa IA dão ao professor pistas para antecipar dificuldades e ajustar o ensino, na direção de índices melhores e de uma escola mais referência em inovação e equidade.',
     ],
   },
 ]
@@ -55,8 +55,15 @@ export function About() {
         Transparência com dados:{' '}
         <Link to="/privacidade" className="font-medium text-accent underline underline-offset-4">
           ler a política de privacidade
+        </Link>{' '}
+        e com regras:{' '}
+        <Link to="/termos" className="font-medium text-accent underline underline-offset-4">
+          os termos de serviço
         </Link>
         .
+      </p>
+      <p className="mt-3 text-[13px] text-faint">
+        O BrainUp é um apoio ao estudo: não substitui aula, professor nem avaliação da escola, e os resultados dependem de cada aluno.
       </p>
     </div>
   )

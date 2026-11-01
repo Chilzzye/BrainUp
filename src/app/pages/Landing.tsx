@@ -119,6 +119,9 @@ export function Landing() {
             <a href="/baixar" className="hover:text-ink">
               Baixar
             </a>
+            <a href="/termos" className="hover:text-ink">
+              Termos de serviço
+            </a>
             <a href="/privacidade" className="hover:text-ink">
               Privacidade
             </a>

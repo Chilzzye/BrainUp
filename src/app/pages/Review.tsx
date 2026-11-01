@@ -193,7 +193,7 @@ export function Review() {
                 <motion.div animate={{ rotateY: flipped ? 180 : 0 }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="preserve-3d relative size-full">
                   <Face label={card.deckTitle} className="bg-surface">
                     {card.hasImage && (
-                      <img src={`/api/decks/${card.deckId}/cards/${card.id}/image`} alt="" className="mb-6 max-h-[180px] rounded-[16px] object-cover" />
+                      <img src={`/api/decks/${card.deckId}/cards/${card.id}/image`} alt={`Imagem do cartão: ${card.term}`} className="mb-6 max-h-[180px] rounded-[16px] object-cover" />
                     )}
                     <p className="text-balance text-center text-[32px] font-bold tracking-tight sm:text-[40px]">{card.term}</p>
                   </Face>

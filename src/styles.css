@@ -14,17 +14,17 @@
   --color-fg: #15141f;
   --color-ink: #15141f;
   --color-muted: #5f5d70;
-  --color-faint: #867fa0;
-  --color-accent: #0b76c4;
+  --color-faint: #71698d;
+  --color-accent: #0a69af;
   --color-accent-soft: #e4f2fd;
   --color-accent-deep: #095e9f;
-  --color-success: #1f9d6b;
+  --color-success: #197d55;
   --color-success-soft: #e4f6ed;
-  --color-warning: #c7811a;
+  --color-warning: #9a6414;
   --color-warning-soft: #fdf2e0;
-  --color-danger: #d9483a;
+  --color-danger: #c93527;
   --color-danger-soft: #fdebe9;
-  --color-info: #2f77d1;
+  --color-info: #2b6dc1;
   --color-info-soft: #e8f1fd;
 
   --radius-control: 14px;
@@ -51,7 +51,7 @@ html[data-appearance='dark'] {
   --color-fg: #eceff6;
   --color-ink: #232836;
   --color-muted: #a4aabd;
-  --color-faint: #7b8298;
+  --color-faint: #82899d;
   --color-accent-soft: color-mix(in srgb, var(--color-accent) 30%, #171a22);
   --color-success: #3fcf95;
   --color-success-soft: #113025;
@@ -69,6 +69,14 @@ html[data-appearance='dark'] {
 /* Links and accent text need a lighter accent to stay legible on dark. */
 html[data-appearance='dark'] .text-accent {
   color: color-mix(in srgb, var(--color-accent) 72%, white);
+}
+
+/* text-ink no modo escuro: `ink` é a cor de FUNDO dos botões primários
+   (bg-ink + texto branco), então como texto ele ficaria praticamente
+   invisível sobre as superfícies escuras (razão medida: 1.18). Texto usa a
+   cor de texto clara; bg-ink continua escuro, inalterado. */
+html[data-appearance='dark'] .text-ink {
+  color: var(--color-fg);
 }
 
 /* ------------------------- Acessibilidade -------------------------

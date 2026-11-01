@@ -1641,6 +1641,51 @@ Três features novas, typecheck0 build0, deploys `share-landing-offline-001`
    Worker antes dos assets — é o que faz a rota `/` existir (verificado por
    curl, não presumido).
 
+## Sessão de 01/11: conformidade dos 17 itens (termos, cookies, contraste)
+
+Auditoria contra a lista "17 coisas pro seu site feito com IA não ser
+processado" + fechamento do que dava para fechar. Deploys `legal-a11y-001`
+(preview) e `-002` (produção), ambos `succeeded`; typecheck0 build0; verificado
+`tmp-contrast-verify.mjs` (**todos os pares ≥4.5**).
+
+- **Termos de serviço (novo)** — `/termos` (`src/app/pages/Termos.tsx`), pública
+  no ramo 401 e dentro do Shell, linkada no rodapé da landing (React + HTML
+  estático), no SignIn, na Privacidade e no Onboarding. Cobre: uso aceitável,
+  **gratuidade** (sem cobrança; pontos sem valor monetário; reembolso só quando
+  existir versão paga — fecha o item da política de reembolso), **IA pode conter
+  erros e não é nota oficial**, **o que NÃO prometemos** (sem promessa de nota),
+  propriedade do conteúdo, cookies, suspensão, lei brasileira. **Dados da
+  empresa**: identificação pelo contato já publicado na privacidade
+  (fernando.rojas.alves@gmail.com) com "razão social/CNPJ/endereço informados
+  mediante pedido" — **falta o CNPJ real do usuário para publicar direto**.
+- **Cookies** — bloco novo na Privacidade ("Cookies e armazenamento no seu
+  aparelho"): cookie de sessão, os dois itens de localStorage (seletor de
+  contas, aviso de instalar) e a ausência de terceiros; aviso também nos
+  Termos.
+- **Onboarding LGPD** — linha fixa "Ao continuar, você aceita os Termos… e a
+  Política…" em todo o cadastro (não só no passo do responsável).
+- **Alt** — fotos dos cartões (Deck/Flashcards/Learn/Review) ganharam
+  `alt="Imagem do cartão: <termo>"`; logos decorativos seguem `alt=""` (correto).
+- **Promessas da Sobre** — "redução imediata", "garantindo inclusão",
+  "elevando os índices" viraram linguagem de intenção ("pode perceber",
+  "na direção de") + nota "apoio ao estudo, não substitui a escola".
+- **Contraste WCAG AA** — auditoria por script (RAZÃO de luminância nos pares
+  reais da UI, claro/escuro/11 temas):
+  - Tokens claros escurecidos: faint `#867fa0→#71698d`, accent `#0b76c4→#0a69af`,
+    success `#1f9d6b→#197d55`, warning `#c7811a→#9a6414`, danger
+    `#d9483a→#c93527`, info `#2f77d1→#2b6dc1`;
+  - Escuro: faint `#7b8298→#82899d` e **override `.text-ink` → cor de texto**
+    (o token `ink` é cor de FUNDO do botão primário; como texto dava **1.18**
+    nas superfícies escuras — bug real, afetava o botão secundário do SignIn,
+    ênfases do /baixar e hovers);
+  - **11 THEMES accents escurecidos no matiz** (laranja/rosa/turquesa/dourado/
+    aurora ficavam de 2.5 a 3.9 como texto E como fundo de botão branco) + deep
+    de4 temas (hover do botão primário). `tmp-contrast-fix.mjs` calcula os
+    hexes, `tmp-contrast-verify.mjs` re-verifica tudo extraído dos arquivos.
+  - Não auditado (fora do alcance): gradiente por `deck.hue` (decorativo) e
+    os pares dinâmicos do accent em dark (color-mix por tema) — o mix 72%
+    branco está coberto na verificação.
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e

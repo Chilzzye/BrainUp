@@ -107,18 +107,21 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
-  { id: 'brainup', name: 'Azul BrainUp', accent: '#0b76c4', accentSoft: '#cfe7fa', accentDeep: '#095e9f', bg: '#dcecfb' },
-  { id: 'roxo', name: 'Roxo', accent: '#6d4df0', accentSoft: '#ddd6fe', accentDeep: '#5734d6', bg: '#e6e1fd' },
-  { id: 'verde', name: 'Verde', accent: '#128a5c', accentSoft: '#c7eedd', accentDeep: '#0d6e49', bg: '#d8f2e7' },
-  { id: 'laranja', name: 'Laranja', accent: '#d97706', accentSoft: '#fde0c0', accentDeep: '#b45f05', bg: '#fcecd9' },
-  { id: 'rosa', name: 'Rosa', accent: '#db3a84', accentSoft: '#fbcfe2', accentDeep: '#b92c6d', bg: '#fce0ec' },
-  { id: 'turquesa', name: 'Turquesa', accent: '#0e9aa7', accentSoft: '#c3ebee', accentDeep: '#0b7d88', bg: '#d5eff1' },
-  { id: 'vermelho', name: 'Vermelho', accent: '#d14343', accentSoft: '#fbd5d2', accentDeep: '#b13636', bg: '#fbe2df' },
-  { id: 'dourado', name: 'Dourado', accent: '#b4820a', accentSoft: '#f8e7b8', accentDeep: '#936a06', bg: '#faefd2' },
+  // Acessibilidade (2026-11): todos os accents passam em WCAG AA (4.5) —
+  // como texto sobre o próprio tema E como fundo de botão com texto branco —
+  // e o deep (hover do botão primário) também. Escurecidos no matiz original.
+  { id: 'brainup', name: 'Azul BrainUp', accent: '#0a69af', accentSoft: '#cfe7fa', accentDeep: '#095e9f', bg: '#dcecfb' },
+  { id: 'roxo', name: 'Roxo', accent: '#5e3aee', accentSoft: '#ddd6fe', accentDeep: '#5734d6', bg: '#e6e1fd' },
+  { id: 'verde', name: 'Verde', accent: '#0f744e', accentSoft: '#c7eedd', accentDeep: '#0d6e49', bg: '#d8f2e7' },
+  { id: 'laranja', name: 'Laranja', accent: '#995404', accentSoft: '#fde0c0', accentDeep: '#8a4a03', bg: '#fcecd9' },
+  { id: 'rosa', name: 'Rosa', accent: '#b32164', accentSoft: '#fbcfe2', accentDeep: '#a02459', bg: '#fce0ec' },
+  { id: 'turquesa', name: 'Turquesa', accent: '#0a707a', accentSoft: '#c3ebee', accentDeep: '#08606b', bg: '#d5eff1' },
+  { id: 'vermelho', name: 'Vermelho', accent: '#b82d2d', accentSoft: '#fbd5d2', accentDeep: '#a12727', bg: '#fbe2df' },
+  { id: 'dourado', name: 'Dourado', accent: '#886208', accentSoft: '#f8e7b8', accentDeep: '#7a5607', bg: '#faefd2' },
   // Premium themes: locked until bought with achievement points (Conquistas → Loja).
-  { id: 'galaxia', name: 'Galáxia', accent: '#8b5cf6', accentSoft: '#ede9fe', accentDeep: '#6d28d9', bg: '#eeeafd', price: 80 },
-  { id: 'nebulosa', name: 'Nebulosa', accent: '#e0409a', accentSoft: '#fde3f1', accentDeep: '#b82578', bg: '#fdeaf6', price: 120 },
-  { id: 'aurora', name: 'Aurora', accent: '#0891b2', accentSoft: '#cffafe', accentDeep: '#0e7490', bg: '#e0f5fb', price: 160 },
+  { id: 'galaxia', name: 'Galáxia', accent: '#7841f5', accentSoft: '#ede9fe', accentDeep: '#6d28d9', bg: '#eeeafd', price: 80 },
+  { id: 'nebulosa', name: 'Nebulosa', accent: '#c3207c', accentSoft: '#fde3f1', accentDeep: '#b82578', bg: '#fdeaf6', price: 120 },
+  { id: 'aurora', name: 'Aurora', accent: '#077893', accentSoft: '#cffafe', accentDeep: '#0e7490', bg: '#e0f5fb', price: 160 },
 ]
 
 export const DEFAULT_THEME = THEMES[0].id
