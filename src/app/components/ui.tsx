@@ -14,6 +14,7 @@ import {
 
 import { cx } from '../lib/cx'
 import { initials } from '../lib/format'
+import { avatarTile, companyInk } from '../lib/hue'
 
 // Buttons, inputs and selects share one height per size so controls that sit
 // beside each other line up: md = 36px, sm = 32px.
@@ -140,8 +141,8 @@ export function Avatar({
   }
   return (
     <span
-      className={cx('round grid shrink-0 place-items-center rounded-full font-semibold text-white', className)}
-      style={{ ...style, background: `linear-gradient(135deg, hsl(${hue} 60% 62%), hsl(${hue + 35} 60% 48%))` }}
+      className={cx('round grid shrink-0 place-items-center rounded-full font-semibold', className)}
+      style={{ ...style, ...avatarTile(hue) }}
       aria-hidden
     >
       {initials(name)}
@@ -158,7 +159,7 @@ export function CompanyMark({ name, hue, size = 32, className }: { name: string;
         height: size,
         fontSize: Math.max(10, Math.round(size * 0.4)),
         background: `hsl(${hue} 55% 94%)`,
-        color: `hsl(${hue} 50% 38%)`,
+        color: companyInk(hue),
         borderRadius: Math.round(size * 0.32),
       }}
       aria-hidden

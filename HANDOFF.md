@@ -1682,9 +1682,9 @@ processado" + fechamento do que dava para fechar. Deploys `legal-a11y-001`
     aurora ficavam de 2.5 a 3.9 como texto E como fundo de botão branco) + deep
     de4 temas (hover do botão primário). `tmp-contrast-fix.mjs` calcula os
     hexes, `tmp-contrast-verify.mjs` re-verifica tudo extraído dos arquivos.
-  - Não auditado (fora do alcance): gradiente por `deck.hue` (decorativo) e
-    os pares dinâmicos do accent em dark (color-mix por tema) — o mix 72%
-    branco está coberto na verificação.
+  - Não auditado: pares dinâmicos do accent em dark (color-mix por tema) — o
+    mix 72% branco está coberto na verificação. A outra lacuna declarada
+    (**gradiente por `deck.hue`**) foi fechada na sessão seguinte.
 - **Bateria final de conformidade** (rodada extra):19/19 PASS na produção
   (health, robô/humano, SEO,5 rotas públicas, sw, assetlinks, 401 sem sessão,
   404 do link público, migrações) +17/17 itens no código. Dois ajustes que a
@@ -1692,6 +1692,35 @@ processado" + fechamento do que dava para fechar. Deploys `legal-a11y-001`
   (estava só na substância, sem o nome da lei) e alinhamento da data dos
   Termos para31/10 (mesma data da política). Deploys `lgpd-mention-001/002` e
   `date-align-001/002`, todos `succeeded`.
+
+## Sessão de 01/11: cores por baralho (deck.hue) entram na auditoria
+
+Fechou a lacuna declarada acima. Helper novo `src/app/lib/hue.ts` + prova
+exaustiva `tmp-hue-test.mjs`: **6483 verificações passando** (360 hues ×
+todos os padrões de texto × os4 modos de trilho, + espelho dos tokens);
+typecheck0, build0, CSS final conferido (8 regras `.hue-graphic` emitidas).
+
+- **Tiles com letra** (DeckCard, tile “Continuar” da Home, Avatar, fila do
+  Cartões, CompanyMark): a cor do baralho fica exatamente como está; muda só
+  a LETRA (branca ↔ tinta `#15141f`) e, no estreito intervalo em que nenhum
+  dos dois passa em4.5, o stop é ajustado ≤2%. **705 de1080 tiles com fundo
+  100% intacto.**
+- **Gráficos** (barras de plano da Home, barras por domínio do Stats, anel do
+  DeckCard): preenchimento contra o TRILHO em3:1 — e o trilho tem4 versões
+  (claro, escuro, alto contraste claro, alto contraste escuro; no HC o
+  `line-strong` vira quase-preto/branco puro, direções opostas). O JS devolve
+  as4 luminosidades (`graphicStyle(hue, TRACK.x)`) e o styles.css escolhe por
+  `.hue-graphic` / `.hue-graphic-stroke` conforme `data-appearance` /
+  `data-contrast`.
+- `TRACK` em `hue.ts` espelha os tokens do styles.css e o teste compara com
+  hexes literais — se o token mudar, o teste grita.
+- Dois bugs reais que a prova pegou antes de qualquer deploy: a busca
+  binária de `solveL` estava invertida no sentido “escurecer” (convergia para
+  97% em vez do alvo — companyInk virava letra branca sobre fundo branco,
+  1.04) e `graphicHue` escolhia a direção pela luminância inicial em vez da
+  viabilidade (barra clara sobre trilho claro nunca alcança3:1; tinha que
+  escurecer). Folga de0.008 na luminância absorve o arredondamento do fmt —
+  sem ela, pares exatamente em4.50 caem para4.49 ao serem impressos.
 
 ## Dicas do ambiente
 

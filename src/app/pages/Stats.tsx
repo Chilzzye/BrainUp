@@ -9,6 +9,7 @@ import { RewardsPage } from './Rewards'
 import { useMe, useStats } from '../lib/api'
 import { cx } from '../lib/cx'
 import { relativeTime } from '../lib/format'
+import { graphicStyle, TRACK } from '../lib/hue'
 import { EXTRA_TITLE, MODE_LABEL } from '../../shared/types'
 
 const GAME_LABEL: Record<string, string> = { memory: 'Memória', sequence: 'Sequência', shapes: 'Cores e formas', columns: 'Colunas' }
@@ -345,7 +346,7 @@ function StatsBody() {
                   <span className="truncate font-medium">{d.title}</span>
                   <span className="tabular-nums text-muted">{d.mastery}%</span>
                   <span className="col-span-2 h-2 overflow-hidden rounded-[4px] bg-surface-2">
-                    <motion.span className="block h-full rounded-[4px]" style={{ background: `hsl(${d.hue} 70% 55%)` }} initial={{ width: 0 }} animate={{ width: `${d.mastery}%` }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }} />
+                    <motion.span className="hue-graphic block h-full rounded-[4px]" style={graphicStyle(d.hue, TRACK.surface2)} initial={{ width: 0 }} animate={{ width: `${d.mastery}%` }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }} />
                   </span>
                 </Link>
               </li>

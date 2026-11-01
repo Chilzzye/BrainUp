@@ -79,6 +79,37 @@ html[data-appearance='dark'] .text-ink {
   color: var(--color-fg);
 }
 
+/* --------------------- Cores por baralho (deck.hue) ---------------------
+   Os gráficos de progresso são preenchimento sobre trilho — exigem 3:1 contra
+   o trilho, que muda com o modo e com o alto contraste. `lib/hue.ts` calcula
+   as quatro luminosidades seguras (`--l`, `--l-dark`, `--l-hc`, `--l-hc-dark`)
+   e estas regras escolhem a do modo atual. Fora de @layer de propósito: as
+   utilidades do Tailwind não têm nada igual, e sem camada a regra vence. */
+.hue-graphic {
+  background: hsl(var(--h) 70% calc(var(--l) * 100%));
+}
+html[data-appearance='dark'] .hue-graphic {
+  background: hsl(var(--h) 70% calc(var(--l-dark) * 100%));
+}
+html[data-contrast='high'] .hue-graphic {
+  background: hsl(var(--h) 70% calc(var(--l-hc) * 100%));
+}
+html[data-appearance='dark'][data-contrast='high'] .hue-graphic {
+  background: hsl(var(--h) 70% calc(var(--l-hc-dark) * 100%));
+}
+.hue-graphic-stroke {
+  stroke: hsl(var(--h) 70% calc(var(--l) * 100%));
+}
+html[data-appearance='dark'] .hue-graphic-stroke {
+  stroke: hsl(var(--h) 70% calc(var(--l-dark) * 100%));
+}
+html[data-contrast='high'] .hue-graphic-stroke {
+  stroke: hsl(var(--h) 70% calc(var(--l-hc) * 100%));
+}
+html[data-appearance='dark'][data-contrast='high'] .hue-graphic-stroke {
+  stroke: hsl(var(--h) 70% calc(var(--l-hc-dark) * 100%));
+}
+
 /* ------------------------- Acessibilidade -------------------------
    Tamanho do texto: o design é todo em px, então o zoom do documento é o
    caminho que escala tudo sem quebrar os cartões. */

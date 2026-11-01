@@ -8,6 +8,7 @@ import { PageTabs, usePageTab } from '../components/PageTabs'
 import { Button, Dialog, EmptyState, Field, Input, Select, Skeleton, Textarea, useFieldId, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
+import { solidTile } from '../lib/hue'
 import { INTERESTS, type ClassDeck, type Deck } from '../../shared/types'
 import { BooksPage } from './Books'
 
@@ -175,8 +176,8 @@ export function Library() {
                 >
                   <span className="inline-flex min-w-0 items-center gap-2.5">
                     <span
-                      className="grid size-7 shrink-0 place-items-center rounded-[9px] text-[12px] font-bold text-white"
-                      style={{ background: `hsl(${deck.hue} 70% 55%)` }}
+                      className="grid size-7 shrink-0 place-items-center rounded-[9px] text-[12px] font-bold"
+                      style={{ ...solidTile(deck.hue) }}
                     >
                       {deck.title[0]?.toUpperCase()}
                     </span>

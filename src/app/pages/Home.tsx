@@ -8,6 +8,7 @@ import { DeckCard } from '../components/DeckCard'
 import { Button, Card, Skeleton, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe, useMissions } from '../lib/api'
 import { cx } from '../lib/cx'
+import { deckTile, graphicStyle, TRACK } from '../lib/hue'
 import { INTERESTS } from '../../shared/types'
 
 /** Missões do dia: progresso vindo do servidor + resgate dos pontos. */
@@ -223,8 +224,8 @@ export function Home() {
                 </div>
                 <span className="mt-1.5 block h-2 overflow-hidden rounded-[4px] bg-line-strong">
                   <motion.span
-                    className="block h-full rounded-[4px]"
-                    style={{ background: `hsl(${row.hue} 70% 55%)` }}
+                    className="hue-graphic block h-full rounded-[4px]"
+                    style={graphicStyle(row.hue, TRACK.lineStrong)}
                     initial={{ width: 0 }}
                     animate={{ width: `${row.mastery}%` }}
                     transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
@@ -245,7 +246,7 @@ export function Home() {
               <div className="flex items-center gap-4">
                 <span
                   className="grid size-12 shrink-0 place-items-center rounded-[15px] text-[18px] font-bold"
-                  style={{ background: `linear-gradient(135deg, hsl(${next.hue} 70% 60%), hsl(${next.hue + 30} 70% 48%))` }}
+                  style={{ ...deckTile(next.hue) }}
                 >
                   {next.title[0]?.toUpperCase()}
                 </span>
