@@ -402,6 +402,12 @@ const MIGRATIONS = [
   `ALTER TABLE profile ADD COLUMN guardian_email TEXT`,
   `ALTER TABLE profile ADD COLUMN guardian_link TEXT`,
   `ALTER TABLE profile ADD COLUMN consent_at INTEGER`,
+  // Compartilhar baralho por link público (somente-leitura): token opaco na
+  // própria linha do baralho — NULL = desligado. O link /baralho/<token> só
+  // expõe título, termo e definição; progresso e dono nunca saem da sessão.
+  `ALTER TABLE decks ADD COLUMN share_token TEXT`,
+  // Lookup do link público pelo token (sem ele, toda visita varre a tabela).
+  `CREATE INDEX IF NOT EXISTS decks_share ON decks(share_token)`,
 ]
 
 // Digest semanal da família: quando o último e-mail saiu (1 linha por conta
@@ -610,6 +616,8 @@ export function mapDeck(r: Row) {
     lastStudiedAt: r.last_studied_at === null || r.last_studied_at === undefined ? null : Number(r.last_studied_at),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
+    // Link público ligado (null = compartilhamento desligado).
+    shareToken: (r.share_token as string | null) ?? null,
   }
 }
 

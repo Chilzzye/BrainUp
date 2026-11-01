@@ -99,6 +99,45 @@ app.get('/api/teacher/approve', requireDb, async (c) => {
 // `requireUser` de `'*'` engoliria as rotas.
 app.route('/api/app-build', appBuild)
 
+// Baralho compartilhado por link público: fora do router autenticado de
+// propósito — quem abre o /baralho/<token> não tem sessão. Só título,
+// descrição e os pares de estudo saem daqui; progresso, sessões, imagens e o
+// dono ficam atrás do login.
+app.get('/api/decks/shared/:token', requireDb, async (c) => {
+  c.header('Cache-Control', 'public, max-age=60')
+  const db = c.get('db')
+  const deck = await db
+    .prepare(
+      `SELECT d.id, d.owner_sub, d.title, d.description, d.hue,
+         (SELECT COUNT(*) FROM cards x WHERE x.deck_id = d.id AND x.owner_sub = d.owner_sub) AS card_count
+       FROM decks d WHERE d.share_token = ?`,
+    )
+    .bind(c.req.param('token'))
+    .first<{ id: string; owner_sub: string; title: string; description: string | null; hue: number; card_count: number }>()
+  if (!deck) return c.json({ error: 'Este link não existe mais ou o compartilhamento foi desligado.' }, 404)
+  const cards = await db
+    .prepare(`SELECT id, term, definition FROM cards WHERE owner_sub = ? AND deck_id = ? ORDER BY position ASC, created_at ASC`)
+    .bind(deck.owner_sub, deck.id)
+    .all<{ id: string; term: string; definition: string }>()
+  return c.json({
+    deck: { id: deck.id, title: deck.title, description: deck.description, hue: Number(deck.hue), cardCount: Number(deck.card_count) },
+    cards: cards.results,
+  })
+})
+
+// Landing pública para robôs: o SPA entrega o mesmo conteúdo em React para
+// quem tem JavaScript, mas crawler e preview de WhatsApp/Telegram não
+// executam o app — estes recebem o HTML estático com título, descrição e
+// resumo colados (é o que o Google e a prévia do link leem).
+const CRAWLER = /bot\b|crawl|spider|slurp|preview|embed|facebookexternalhit|twitterbot|whatsapp|telegram|linkedinbot|pinterest|reddit|applebot|google/i
+app.get('/', async (c) => {
+  if (!CRAWLER.test(c.req.header('user-agent') ?? '')) return c.env.ASSETS.fetch(c.req.raw)
+  const page = await c.env.ASSETS.fetch(new Request(new URL('/landing.html', c.req.raw.url)))
+  const headers = new Headers(page.headers)
+  headers.set('cache-control', 'public, max-age=300')
+  return new Response(page.body, { status: page.status, headers })
+})
+
 const api = new Hono<AppContext>()
 api.use('*', requireUser, requireDb)
 api.route('/', account)

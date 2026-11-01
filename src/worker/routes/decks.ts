@@ -60,6 +60,39 @@ decks.get('/:id', async (c) => {
   })
 })
 
+// ---- Compartilhar por link público (somente-leitura) ----
+
+/** Token opaco de 16 caracteres (80 bits) num alfabeto sem 0/O/1/I — dá para
+ *  copiar à mão sem trocar letra por número. */
+function newShareToken(): string {
+  const alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
+}
+
+/** Liga o compartilhamento do baralho e devolve o link pronto para copiar. */
+decks.post('/:id/share', async (c) => {
+  const token = newShareToken()
+  const result = await c
+    .get('db')
+    .prepare(`UPDATE decks SET share_token = ? WHERE owner_sub = ? AND id = ?`)
+    .bind(token, c.get('user').sub, c.req.param('id'))
+    .run()
+  if (!result.meta.changes) return c.json({ error: 'Não encontrado.' }, 404)
+  return privateJson(c, { token })
+})
+
+/** Desliga: o link público deixa de resolver na hora. */
+decks.delete('/:id/share', async (c) => {
+  const result = await c
+    .get('db')
+    .prepare(`UPDATE decks SET share_token = NULL WHERE owner_sub = ? AND id = ?`)
+    .bind(c.get('user').sub, c.req.param('id'))
+    .run()
+  if (!result.meta.changes) return c.json({ error: 'Não encontrado.' }, 404)
+  return privateJson(c, { ok: true })
+})
+
 decks.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub

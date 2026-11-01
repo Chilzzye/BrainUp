@@ -15,8 +15,13 @@ import { rememberAccount } from './lib/accounts'
 // Onboarding e Teacher* saem sob demanda (a borda externa do App cobre).
 import { Baixar } from './pages/Baixar'
 import { Demo } from './pages/Demo'
+// Landing é a primeira tela de quem chega SEM conta (ramo 401 de /), e o
+// SharedDeck é o destino do link /baralho/<token> também sem sessão — as duas
+// precisam aparecer junto com o /me responder, sem lazy.
+import { Landing } from './pages/Landing'
 import { Privacidade } from './pages/Privacidade'
 import { SetupNeeded, SignIn } from './pages/SignIn'
+import { SharedDeck } from './pages/SharedDeck'
 
 /** Demais páginas: uma por rota, carregadas na primeira visita.
  *  Sem isto o build junta as 30 num único chunk de 842 kB e o Vite avisa toda
@@ -133,6 +138,13 @@ function Gate() {
     // Amostra sem conta: quem veio do SignIn experimenta a atividade antes
     // de criar conta — mesma regra das outras telas públicas.
     if (path === '/demo') return <Demo standalone />
+    // Baralho por link público: quem abre sem ter conta vê o baralho direto.
+    if (path.startsWith('/baralho/')) return <SharedDeck standalone />
+    // A landing é a porta de / para quem ainda não entrou; o login ganha a
+    // rota própria /entrar — quem chega por link antigo ou profundidade cai
+    // no SignIn como antes.
+    if (path === '/') return <Landing />
+    if (path === '/entrar') return <SignIn />
     return <SignIn />
   }
   // Um erro de rede chega como Error comum ("Failed to fetch") — texto cru de
@@ -214,6 +226,10 @@ function Gate() {
           <Route path="baixar" element={<Baixar />} />
           {/* Amostra sem conta — pública nos dois sentidos. */}
           <Route path="demo" element={<Demo />} />
+          {/* Baralho por link público, também para quem já tem sessão. */}
+          <Route path="baralho/:token" element={<SharedDeck />} />
+          {/* Quem já entrou não volta para a tela de login. */}
+          <Route path="entrar" element={<Navigate to="/" replace />} />
         </Route>
         {!isTeacher && !isFamily && (
           <>

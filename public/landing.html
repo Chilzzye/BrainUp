@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#0f63d9" />
+    <title>BrainUp — Aprender do seu jeito, evoluir de verdade</title>
+    <meta
+      name="description"
+      content="A BrainUp adapta o conteúdo escolar ao perfil e aos interesses de cada aluno: cartões de estudo com revisão espaçada, trilha, desafio diário, simulado do ENEM e redação corrigida por IA. Grátis para começar, no celular e no Windows."
+    />
+    <link rel="canonical" href="https://site-2cc95f027eb5443385a819e2d688ada4.freebuff.page/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="BrainUp" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content="BrainUp — Aprender do seu jeito, evoluir de verdade" />
+    <meta
+      property="og:description"
+      content="Cartões de estudo, trilha, desafio diário e simulado do ENEM adaptados ao seu ano escolar. Revisão espaçada que mostra exatamente o que você está prestes a esquecer."
+    />
+    <meta property="og:url" content="https://site-2cc95f027eb5443385a819e2d688ada4.freebuff.page/" />
+    <meta property="og:image" content="https://site-2cc95f027eb5443385a819e2d688ada4.freebuff.page/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="BrainUp — Aprender do seu jeito, evoluir de verdade" />
+    <meta
+      name="twitter:description"
+      content="Cartões de estudo, trilha, desafio diário e simulado do ENEM adaptados ao seu ano escolar."
+    />
+    <meta name="twitter:image" content="https://site-2cc95f027eb5443385a819e2d688ada4.freebuff.page/icon-512.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Este arquivo é o que robôs e prévias de link leem (o Worker o serve em
+         / para user-agent de crawler); quem tem JavaScript vê a mesma página
+         em React (src/app/pages/Landing.tsx). Mantenha os dois em sincronia. -->
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        color: #15141f;
+        background: #f6f7fb;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: inherit; }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+      header { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+      .logo { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; text-decoration: none; }
+      .logo img { width: 30px; height: 30px; }
+      .btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        height: 46px; padding: 0 24px; border-radius: 14px;
+        font-size: 15px; font-weight: 600; text-decoration: none;
+        transition: transform .15s ease;
+      }
+      .btn:hover { transform: translateY(-1px); }
+      .btn-ink { background: #15141f; color: #fff; }
+      .btn-white { background: #fff; color: #125bcf; }
+      .btn-ghost { border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); color: #fff; }
+      .btn-line { border: 1px solid #d9dbe7; background: #fff; color: #15141f; }
+      .hero {
+        background: radial-gradient(circle at 50% 0%, rgba(255,255,255,.22), rgba(15,99,217,0) 65%),
+          linear-gradient(180deg, #4d9ef8 0%, #1a6ade 58%, #125bcf 100%);
+        color: #fff; text-align: center; padding: 72px 0 80px;
+      }
+      h1 { font-size: clamp(36px, 6vw, 56px); line-height: 1.05; letter-spacing: -0.03em; max-width: 860px; margin: 0 auto; text-wrap: balance; }
+      .sub { max-width: 680px; margin: 20px auto 0; font-size: 18px; color: rgba(255,255,255,.87); text-wrap: balance; }
+      .ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 34px; }
+      .note { margin-top: 20px; font-size: 13px; color: rgba(255,255,255,.72); }
+      section { padding: 56px 0 64px; }
+      h2 { font-size: clamp(26px, 4vw, 32px); letter-spacing: -0.02em; text-align: center; }
+      .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 36px; }
+      .card { background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 12px 32px -18px rgba(21,20,31,.18); }
+      .card .ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #e8effd; color: #0f63d9; font-size: 19px; }
+      .card h3 { font-size: 17px; margin-top: 14px; letter-spacing: -0.01em; }
+      .card p { font-size: 14.5px; color: #5b5e72; margin-top: 8px; }
+      .cta-box { background: #e8effd; border-radius: 18px; padding: 32px 24px; text-align: center; margin-top: 48px; }
+      .cta-box p { max-width: 620px; margin: 8px auto 0; color: #464a5e; }
+      footer { border-top: 1px solid #e4e6f0; padding: 30px 0; }
+      .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+      .foot nav { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13.5px; color: #5b5e72; }
+      .foot a { text-decoration: none; }
+    </style>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "BrainUp",
+        "operatingSystem": "Web, Android, Windows",
+        "applicationCategory": "EducationalApplication",
+        "description": "Plataforma de estudos que adapta o conteúdo escolar ao perfil de cada aluno: cartões com revisão espaçada, trilha, desafio diário, simulado do ENEM e redação corrigida por IA.",
+        "url": "https://site-2cc95f027eb5443385a819e2d688ada4.freebuff.page/",
+        "inLanguage": "pt-BR",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" }
+      }
+    </script>
+  </head>
+  <body>
+    <header class="wrap">
+      <a class="logo" href="/"><img src="/icon-192.png" alt="" width="30" height="30" />BrainUp</a>
+      <a class="btn btn-ink" href="/entrar">Entrar</a>
+    </header>
+
+    <div class="hero">
+      <div class="wrap">
+        <h1>Aprender do seu jeito, evoluir de verdade</h1>
+        <p class="sub">
+          A BrainUp adapta o conteúdo escolar ao perfil e aos interesses de cada aluno: cartões de estudo, quizzes e jogos que se lembram do que você esquece.
+        </p>
+        <div class="ctas">
+          <a class="btn btn-white" href="/entrar">Criar conta grátis</a>
+          <a class="btn btn-ghost" href="/demo">Ver uma amostra sem conta</a>
+        </div>
+        <p class="note">Grátis para começar · também no celular e no Windows</p>
+      </div>
+    </div>
+
+    <section class="wrap">
+      <h2>Estudo que se molda ao seu ritmo</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="ico" aria-hidden="true">📚</span>
+          <h3>Cartões que remarcam sozinhos</h3>
+          <p>A revisão espaçada (curva FSRS) mostra de novo exatamente o que você está prestes a esquecer — sem decorar calendário.</p>
+        </div>
+        <div class="card">
+          <span class="ico" aria-hidden="true">✅</span>
+          <h3>Atividades com a sua matéria</h3>
+          <p>Trilha, desafio diário, simulado do ENEM e redação corrigida por IA, tudo amarrado ao seu ano escolar.</p>
+        </div>
+        <div class="card">
+          <span class="ico" aria-hidden="true">👨‍👩‍👧</span>
+          <h3>Família e professor por perto</h3>
+          <p>Boletim semanal por e-mail para os responsável e painel de turma para o professor acompanhar cada aluno.</p>
+        </div>
+      </div>
+
+      <div class="cta-box">
+        <h2>Comece em dois cliques</h2>
+        <p>Entre com sua conta Freebuff — sem senha nova para lembrar — e a BrainUp monta sua trilha com o que você já sabe e o que ainda falta.</p>
+        <div class="ctas">
+          <a class="btn btn-ink" href="/entrar">Entrar com Freebuff</a>
+          <a class="btn btn-line" href="/baixar">Baixar o app para Windows</a>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="wrap foot">
+        <a class="logo" href="/"><img src="/icon-192.png" alt="" width="30" height="30" />BrainUp</a>
+        <nav>
+          <a href="/demo">Amostra</a>
+          <a href="/baixar">Baixar</a>
+          <a href="/privacidade">Privacidade</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

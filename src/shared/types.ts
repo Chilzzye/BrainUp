@@ -136,6 +136,16 @@ export interface Deck {
   lastStudiedAt: number | null
   createdAt: number
   updatedAt: number
+  /** Link público ligado (token) ou null quando ninguém pode abrir. */
+  shareToken: string | null
+}
+
+/** Baralho aberto por link público (GET /decks/shared/:token): somente
+ *  leitura — título, descrição e os pares de estudo. Sem progresso, sessões,
+ *  imagens ou qualquer dado de quem compartilhou. */
+export interface SharedDeck {
+  deck: { id: string; title: string; description: string | null; hue: number; cardCount: number }
+  cards: { id: string; term: string; definition: string }[]
 }
 
 /** Baralho publicado pelo professor para a turma (snapshot do baralho dele).

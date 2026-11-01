@@ -1604,6 +1604,43 @@ Bateria completa, sem criar dado nem publicar nada:
   `study-splash-desktop-gap-20261031-prev-01` (22:47:07) e `-prod-01`
   (22:47:44), ambos `succeeded`; `typecheck`0 e `build`0.
 
+## Sessão de 01/11: offline PWA + baralho por link + landing com SEO
+
+Três features novas, typecheck0 build0, deploys `share-landing-offline-001`
+(preview) e `-002` (produção), ambos `succeeded`.
+
+1. **Modo offline (PWA)** — `public/sw.js` v3 (`brainup-v3`): além do shell,
+   cacheia **`/api/me` e `/api/decks/**`** (JSON + fotos dos cartões) com
+   estratégia **rede-primeiro** — online vale sempre a resposta fresca; a
+   cópia local só entra quando a rede cai, e GET sem cópia devolve503 com
+   frase em português (o app lê `error` igual outro erro de rede). Escrita
+   (POST/PATCH/DELETE) nunca é interceptada; dados de família/professor/
+   ranking continuam fora de cache. Testado no harness: `caches =
+   [brainup-v3]` com shell + `/api/me` gravados, SW registrado no build prod.
+2. **Baralho por link público** — migração `decks.share_token` (+ índice);
+   `POST/DELETE /api/decks/:id/share` autenticados (token de16 chars, alfabeto
+   sem 0/O/1/I) e **`GET /api/decks/shared/:token` público** (registrado fora
+   do router com sessão, só título/descrição/tarefa — progresso, sessões e
+   imagens nunca saem). UI: item "Compartilhar" no menu do baralho → diálogo
+   com gerar/copiar/desligar; página **/baralho/:token** (`SharedDeck.tsx`)
+   somente-leitura, no Shell para quem tem sessão e no ramo 401 do Gate para
+   quem não tem, com CTA "Criar conta grátis" → `/entrar`. Testado: ciclo
+   ligar→ler→desligar→404→gerar de novo na API e na UI, migração nas duas
+   produções (404 certo, não500), standalone sem sessão na produção.
+3. **Landing pública com SEO** — `/` para quem NÃO tem conta mostra
+   `Landing.tsx` (hero na cor de marca,3 recursos, CTAs entrar/amostra/
+   baixar, rodapé); o login ganhou a rota **`/entrar`** (SignIn — link
+   antigo e profundidade caem nele como antes, logado `/entrar` redireciona
+   para casa). Para robôs/preview de link, o Worker serve **`public/landing.html`**
+   (HTML puro com os mesmos textos + JSON-LD `SoftwareApplication`) em `/`
+   quando o user-agent bate `CRAWLER` (Googlebot/WhatsApp/Twitter/…); humano
+   continua recebendo o SPA. Confirmado nas duas URLs: Googlebot e WhatsApp →
+   json-ld presente/root ausente, Chrome → root/sem json-ld. `index.html` ganhou
+   title novo, canonical, og:* e twitter:* (domínio `site-2cc95f02…freebuff.page`).
+   `wrangler.jsonc` já tinha `run_worker_first: true` e a plataforma roda o
+   Worker antes dos assets — é o que faz a rota `/` existir (verificado por
+   curl, não presumido).
+
 ## Dicas do ambiente
 
 - `bun`/`node` não estão no PATH: usar `~/.bun/bin/bun.exe` e

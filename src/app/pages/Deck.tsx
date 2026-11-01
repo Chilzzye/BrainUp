@@ -1,4 +1,4 @@
-import { ArrowLeft, Brain, Check, Download, Image as ImageIcon, Layers, MoreHorizontal, Pencil, Plus, Shuffle, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Brain, Check, Download, Image as ImageIcon, Layers, Link2, MoreHorizontal, Pencil, Plus, Share2, Shuffle, Trash2, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -36,6 +36,7 @@ export function Deck() {
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [editingCard, setEditingCard] = useState<Card | null>(null)
+  const [sharing, setSharing] = useState(false)
 
   const remove = useApiMutation(() => api(`/decks/${id}`, { method: 'DELETE' }), ['decks', 'stats', 'me'], { onSuccess: () => navigate('/') })
   const removeCard = useApiMutation((cardId: string) => api(`/decks/${id}/cards/${cardId}`, { method: 'DELETE' }), ['deck', 'decks'])
@@ -114,6 +115,7 @@ export function Deck() {
             }
             items={[
               { label: 'Editar baralho', icon: <Pencil />, onSelect: () => setEditing(true) },
+              { label: 'Compartilhar', icon: <Share2 />, onSelect: () => setSharing(true) },
               { label: 'Exportar CSV (Excel)', icon: <Download />, onSelect: () => exportDeck('csv') },
               { label: 'Exportar para Anki', icon: <Download />, onSelect: () => exportDeck('anki') },
               { label: 'Excluir baralho', icon: <Trash2 />, danger: true, onSelect: () => setDeleting(true) },
@@ -221,6 +223,7 @@ export function Deck() {
         }}
       />
 
+      <ShareDialog open={sharing} onClose={() => setSharing(false)} deckId={deck.id} token={deck.shareToken} />
       <AddCardsDialog open={adding} onClose={() => setAdding(false)} deckId={deck.id} />
       <EditDeckDialog open={editing} onClose={() => setEditing(false)} deckId={deck.id} title={deck.title} description={deck.description ?? ''} interest={deck.interest ?? ''} />
       <EditCardDialog card={editingCard} deckId={deck.id} onClose={() => setEditingCard(null)} />
@@ -249,6 +252,74 @@ function FieldInput(props: React.ComponentPropsWithoutRef<typeof Input>) {
 function FieldTextarea(props: React.ComponentPropsWithoutRef<typeof Textarea>) {
   const id = useFieldId()
   return <Textarea id={id} {...props} />
+}
+
+/** Compartilhar por link público: gera/desliga o token e mostra o link para
+ *  copiar. O link abre /baralho/<token> em qualquer navegador, sem conta. */
+function ShareDialog({ open, onClose, deckId, token }: { open: boolean; onClose: () => void; deckId: string; token: string | null }) {
+  const toast = useToast()
+  const link = token ? `${window.location.origin}/baralho/${token}` : ''
+  const enable = useApiMutation(() => api<{ token: string }>(`/decks/${deckId}/share`, { method: 'POST' }), ['deck'], {
+    onSuccess: () => toast('Link público criado'),
+  })
+  const disable = useApiMutation(() => api(`/decks/${deckId}/share`, { method: 'DELETE' }), ['deck'], {
+    onSuccess: () => toast('Link público desligado'),
+  })
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Compartilhar baralho"
+      width={520}
+      footer={
+        <>
+          {token && (
+            <Button variant="ghost" onClick={() => disable.mutate(undefined)} loading={disable.isPending}>
+              Desligar link
+            </Button>
+          )}
+          <Button variant="primary" onClick={onClose}>
+            Concluir
+          </Button>
+        </>
+      }
+    >
+      {token ? (
+        <div>
+          <p className="text-[14px] leading-relaxed text-muted">
+            Qualquer pessoa com este link abre o baralho para ver os cartões — somente leitura, sem o seu progresso. Desligar o link bloqueia o acesso na hora.
+          </p>
+          <div className="mt-4 flex gap-2">
+            <Input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Link público do baralho" />
+            <Button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(link)
+                  toast('Link copiado')
+                } catch {
+                  toast('Não consegui copiar — selecione o link e copie à mão')
+                }
+              }}
+            >
+              <Link2 />
+              Copiar
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <p className="text-[14px] leading-relaxed text-muted">
+            Gere um link para qualquer pessoa ver estes cartões sem conta — para estudar junto, revisar com alguém ou mandar num grupo.
+          </p>
+          <Button className="mt-4" variant="primary" onClick={() => enable.mutate(undefined)} loading={enable.isPending}>
+            <Share2 />
+            Gerar link público
+          </Button>
+          {enable.error && <p className="mt-3 text-[13px] text-danger">{enable.error.message}</p>}
+        </div>
+      )}
+    </Dialog>
+  )
 }
 
 function AddCardsDialog({ open, onClose, deckId }: { open: boolean; onClose: () => void; deckId: string }) {

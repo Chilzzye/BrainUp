@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { Assignment, Card, ClassStudentDetail, ClassStudentSummary, Deck, Me, MistakesNotebook, MissionsDay, RankingBoard, RewardsState, Session, SessionResult, Stats, StudyMode, TeacherClass } from '../../shared/types'
+import type { Assignment, Card, ClassStudentDetail, ClassStudentSummary, Deck, Me, MistakesNotebook, MissionsDay, RankingBoard, RewardsState, Session, SessionResult, SharedDeck, Stats, StudyMode, TeacherClass } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -57,6 +57,17 @@ export const useDeck = (id: string | undefined) =>
     // de três tentativas (≈3 s de loading) antes de desistir.
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 3,
   })
+/** Baralho aberto por link público (/baralho/<token>): sem sessão, somente
+ *  leitura. 404 não repete — link desligado aparece na hora. */
+export const useSharedDeck = (token: string | undefined) =>
+  useQuery({
+    queryKey: ['sharedDeck', token],
+    queryFn: () => api<SharedDeck>(`/decks/shared/${encodeURIComponent(token ?? '')}`),
+    enabled: Boolean(token),
+    retry: false,
+    staleTime: 30_000,
+  })
+
 export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/stats') })
 
 /** Conquistas → loja de pontos: saldo, progresso das conquistas e catálogo. */
