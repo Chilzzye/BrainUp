@@ -593,7 +593,7 @@ function GuardianArea() {
                 </p>
                 <p className="mt-1 text-[13px] text-muted">
                   {report.data.lastSeenAt === null
-                    ? `${report.data.student.name} ainda não estudou, respondeu desafio nem jogou por aqui.`
+                    ? `${report.data.student.name} ainda não estudou, não respondeu o desafio nem jogou por aqui.`
                     : `Última atividade ${relativeTime(report.data.lastSeenAt)} — vale um toque para retomar a sequência.`}
                 </p>
               </div>

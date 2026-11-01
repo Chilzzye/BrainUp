@@ -944,7 +944,7 @@ export function Settings() {
         onClose={() => setConfirm(null)}
         onConfirm={() => deleteAccount.mutate(undefined)}
         loading={deleteAccount.isPending}
-        title="Tem certeza que quer deletar a conta?"
+        title="Tem certeza de que quer deletar a conta?"
         description="Isto apaga permanentemente TODOS os dados desta conta: baralhos, cartões, progresso, interesses, perfil, identificação, metas e histórico da IA. Não dá para desfazer."
         confirmLabel="Deletar conta"
       />

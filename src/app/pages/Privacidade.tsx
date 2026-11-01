@@ -52,7 +52,7 @@ const blocks: Block[] = [
     bullets: [
       'Cookie de sessão: o único cookie do site. Ele mantém você dentro da conta e some quando você sai — não é de terceiros, não serve para anúncio e não acompanha você em outros sites.',
       'Armazenamento local do navegador: guardamos só duas coisas locais — a lista de contas recentes exibida no seletor de contas (nome, e-mail e foto, apenas para mostrar a lista) e o seu aviso de que já dispensou o botão de instalar o app.',
-      'Sem cookies de análise, sem pixels de publicidade e sem ferramentas de terceiros: não há o que um aviso de cookies terceiros precisaria avisar.',
+      'Sem cookies de análise, sem pixels de publicidade e sem ferramentas de terceiros: não há o que um aviso de cookies de terceiros precisaria avisar.',
       'No app de desktop para Windows, os dados acima ficam isolados por conta, na partição do próprio app.',
     ],
   },

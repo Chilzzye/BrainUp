@@ -22,7 +22,7 @@ const FEATURES = [
   {
     icon: Users,
     title: 'Família e professor por perto',
-    text: 'Boletim semanal por e-mail para os responsável e painel de turma para o professor acompanhar cada aluno.',
+    text: 'Boletim semanal por e-mail para os responsáveis e painel de turma para o professor acompanhar cada aluno.',
   },
 ]
 

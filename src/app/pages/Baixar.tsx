@@ -128,7 +128,7 @@ export function Baixar({ standalone = false }: { standalone?: boolean }) {
         <ol className="mt-4 space-y-1.5 text-[13px] text-muted">
           <li>
             1. Baixe o <code className="rounded bg-surface-2 px-1">BrainUp.apk</code> — se o Android avisar que o
-            arquivo “pode ser prejudicial”, é só o aviso de sempre de apk vindo fora da loja.
+            arquivo “pode ser prejudicial”, é só o aviso de sempre de um APK vindo de fora da loja.
           </li>
           <li>
             2. Toque em <span className="font-medium text-ink">Instalar</span> e permita “instalar de apps
