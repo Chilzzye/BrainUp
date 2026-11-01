@@ -10,7 +10,7 @@ import { Logo } from '../components/Shell'
  *  privacidade (mesmos cartões, mesmo cabeçalho standalone). */
 type Block = { icon: LucideIcon; title: string; paragraphs?: string[]; bullets?: string[] }
 
-const UPDATED = '1 de novembro de 2026'
+const UPDATED = '31 de outubro de 2026'
 
 const blocks: Block[] = [
   {

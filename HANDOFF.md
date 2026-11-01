@@ -1685,6 +1685,13 @@ processado" + fechamento do que dava para fechar. Deploys `legal-a11y-001`
   - Não auditado (fora do alcance): gradiente por `deck.hue` (decorativo) e
     os pares dinâmicos do accent em dark (color-mix por tema) — o mix 72%
     branco está coberto na verificação.
+- **Bateria final de conformidade** (rodada extra):19/19 PASS na produção
+  (health, robô/humano, SEO,5 rotas públicas, sw, assetlinks, 401 sem sessão,
+  404 do link público, migrações) +17/17 itens no código. Dois ajustes que a
+  bateria pegou: menção formal **"LGPD — Lei nº 13.709/2018"** na política
+  (estava só na substância, sem o nome da lei) e alinhamento da data dos
+  Termos para31/10 (mesma data da política). Deploys `lgpd-mention-001/002` e
+  `date-align-001/002`, todos `succeeded`.
 
 ## Dicas do ambiente
 

@@ -16,6 +16,7 @@ const blocks: Block[] = [
     title: 'O que é este documento',
     paragraphs: [
       'Esta política explica, na prática, o que o BrainUp guarda, com quem esses dados são compartilhados e o que você pode fazer a respeito. Ela vale para quem usa o app como aluno, professor ou responsável.',
+      'O BrainUp atende à Lei Geral de Proteção de Dados (LGPD — Lei nº 13.709/2018): os direitos previstos na lei — acesso, correção, portabilidade e eliminação de dados — estão descritos abaixo e são exercidos pelas ferramentas do próprio app, sem burocracia.',
       `Última atualização: ${UPDATED}.`,
     ],
   },
