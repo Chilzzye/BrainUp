@@ -383,7 +383,7 @@ function StudentHelp() {
       </Section>
 
       <p className="mt-6 text-[13px] text-faint">
-        Esta página também é o guia do monitor. Precisa de mais alguma explicação? É só pedir — a gente acrescenta aqui.
+        Este é o guia completo do aluno. Precisa de mais alguma explicação? É só pedir — a gente acrescenta aqui.
       </p>
     </div>
   )
