@@ -1,49 +1,43 @@
-# Study app
+# BrainUp
 
-A flashcard study app in the spirit of Quizlet: a library of decks, three study
-modes (flashcards, multiple-choice learn and a timed match game), per-card
-mastery with a light spaced-repetition schedule, streaks, and a progress page
-with an activity heatmap and accuracy history. Cards can carry an image. It
-runs on Freebuff Sites with Sign in with Freebuff, D1 for data and R2 for
-images, and everything is scoped to the signed-in user.
+Plataforma de estudos com baralhos de flashcards, repetição espaçada e acompanhamento de progresso.
 
-The product name is `BRAND` in `src/shared/types.ts`; change it once.
+## O que o sistema faz
 
-## Run it
+- **Três modos de estudo:** flashcards tradicionais, modo *Aprender* (múltipla escolha) e jogo de combinação por tempo.
+- **Revisão inteligente:** controle de domínio por carta com agendamento leve de repetição espaçada.
+- **Acompanhamento:** sequência diária (*streak*), heatmap de atividade e histórico de acertos.
+- **Cartões com imagem:** upload e exibição de imagens nos cards usando armazenamento R2.
+- **Visual e acessibilidade:** temas claro, escuro e alto contraste, opção de fonte OpenDyslexic e layout adaptado para desktop e celular.
+
+## Telas
+
+| Desktop | Tema Escuro |
+| :---: | :---: |
+| ![Tela inicial desktop](screenshots/abertura-nova-desktop.png) | ![Tema escuro](screenshots/hue-escuro.png) |
+
+| Tema Claro | Mobile |
+| :---: | :---: |
+| ![Tema claro](screenshots/hue-claro.png) | ![Tela inicial mobile](screenshots/abertura-nova-celular.png) |
+
+## Tecnologias
+
+- **Frontend:** React 19, TypeScript, React Router, TanStack Query, Tailwind CSS 4, Vite
+- **Backend / Infra:** Hono, Cloudflare Workers, D1 (SQLite na borda) e R2 (imagens)
+- **Runtime:** Bun
+
+## Como rodar localmente
 
 ```sh
 bun install
-bun run dev        # http://localhost:5173 with local D1 and R2 (Miniflare)
-bun run build      # dist/client (assets) + dist/study/index.js (Worker)
+bun run dev        # sobe em http://localhost:5173 com D1 e R2 locais
+bun run build      # gera dist/client e dist/study/index.js
 ```
 
-`wrangler.jsonc` declares a Workers AI binding (`env.AI`), and `vite.config.ts`
-sets `remoteBindings: false` so the dev server keeps running under Bun — the
-remote proxy for that binding does not work there. The app itself still calls
-the external AI provider (`AI_API_KEY`/`GROQ`); the binding is just available.
+> Em ambiente local sem `FREEBUFF_CLIENT_ID`, a aplicação entra automaticamente com um usuário de desenvolvimento e cria três baralhos de exemplo (que podem ser restaurados ou limpos nas configurações).
 
-On localhost without a `FREEBUFF_CLIENT_ID`, the app signs you in as a local
-development user so everything works before auth is provisioned. A new
-account is seeded with three sample decks and some history; Settings can
-restore or clear them.
+## Estrutura básica
 
-## Where things are
-
-- `src/worker/` is the Hono API. `db.ts` owns the schema (created on first
-  request) and the streak maths, `seed.ts` the sample decks, `auth.ts` the
-  Freebuff integration and the loopback-only development user,
-  `routes/decks.ts` decks, cards, images and session recording (where mastery
-  and due dates are updated), `routes/account.ts` the profile and stats.
-- `src/app/` is the React app. `pages/Flashcards.tsx`, `Learn.tsx` and
-  `Match.tsx` are the study modes; each ends in `components/Summary.tsx`,
-  which records the session once. `components/ui.tsx` holds the primitives.
-- `src/styles.css` holds the design tokens. Everything rounded is a squircle
-  via `corner-shape`; true circles use the `round` class.
-- `HANDOFF.md` is a temporary handoff note between chat sessions — delete it
-  once the work it describes is merged.
-
-## Security notes
-
-Every `/api/*` route requires a signed-in user and scopes queries by
-`owner_sub`. Mutations must be same-origin. Images are addressed by card row,
-never by R2 key. Personalised responses are `Cache-Control: private, no-store`.
+- `src/app/` — interface React (`Flashcards.tsx`, `Learn.tsx`, `Match.tsx`, resumo de sessão e componentes base).
+- `src/worker/` — API em Hono (`db.ts`, `auth.ts`, `seed.ts` e rotas de baralhos, cartas, imagens e conta).
+- `src/styles.css` — tokens visuais e temas.
