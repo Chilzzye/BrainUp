@@ -27,14 +27,6 @@ development user so everything works before auth is provisioned. A new
 account is seeded with three sample decks and some history; Settings can
 restore or clear them.
 
-## Connect it to Freebuff
-
-1. `sites_create`, then `sites_add_storage` for D1 named `DB` and R2 named `FILES`.
-2. `sites_enable_auth` (pass `http://localhost:5173` as the local origin while
-   developing). Copy the development variables into `.dev.vars` (see
-   `.dev.vars.example`) to use real accounts locally.
-3. `bun run build`, then `sites_deploy` with `deploy.json`.
-
 ## Where things are
 
 - `src/worker/` is the Hono API. `db.ts` owns the schema (created on first
